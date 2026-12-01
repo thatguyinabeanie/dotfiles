@@ -136,7 +136,7 @@ the API or MCP tool), check that the feature was built, and check that it behave
 They do not read the code or the tests. A ticket whose code is merged, deployed, and tested, but
 that nothing a user can reach calls, cannot pass owner review.
 
-So when a ticket's last PR deploys, there must be something the reviewer can run. Individual PRs
+When a ticket's last PR deploys, there must be something the reviewer can run. Individual PRs
 within a ticket don't need to be owner reviewable on their own.
 
 - **Build the caller first.** Order tickets outside-in: an early ticket adds the code path a user
