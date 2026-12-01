@@ -65,6 +65,7 @@ deployed to `~`. Do not confuse it with this repo's own `AGENTS.md` / `CLAUDE.md
 | Codex | `~/.codex/AGENTS.md` | `dot_codex/symlink_AGENTS.md.tmpl` |
 | Pi | `~/.pi/agent/AGENTS.md` | `private_dot_pi/agent/symlink_AGENTS.md.tmpl` |
 | Gemini CLI | `~/.gemini/GEMINI.md` | `dot_gemini/symlink_GEMINI.md.tmpl` |
+| Grok Build | `~/.grok/AGENTS.md` | `private_dot_grok/symlink_AGENTS.md.tmpl` |
 
 When installing a new agent:
 

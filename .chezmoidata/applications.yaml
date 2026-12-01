@@ -38,6 +38,9 @@ applications:
       installer: [brew_cask]
     - name: grandperspective
       installer: [brew_cask]
+    - name: grok-build
+      installer: [brew_cask]
+      description: "xAI's terminal coding agent (grok CLI)"
     - name: karabiner-elements
       installer: [brew_cask]
     - name: keka
