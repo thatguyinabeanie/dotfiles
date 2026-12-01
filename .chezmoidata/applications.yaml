@@ -21,15 +21,12 @@ applications:
       installer: [brew_cask]
     - name: cmux
       installer: [brew_cask]
-    # Cursor removed 2026-12-01. Homebrew renamed the cursor cask to
-    # grok-build-app (cask_renames.json), so tombstone both names.
-    - name: cursor
-      installer: [brew_cask]
-      install: false
+    # Homebrew renamed the cursor cask to grok-build-app, and `brew list --cask
+    # cursor` still resolves to it. Never add a `cursor` install: false
+    # tombstone: the removal step would uninstall this app on every cask run.
     - name: grok-build-app
       installer: [brew_cask]
-      description: "Cursor, rebranded as the Grok Build desktop app"
-      install: false
+      description: "Grok Build desktop app (formerly Cursor)"
     - name: espanso
       installer: [brew_cask]
     - name: ghostty
