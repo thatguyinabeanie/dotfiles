@@ -165,8 +165,32 @@ Why: in the MCP allowed-schemas work (CIVIS-15103), the SQL checker shipped acro
 nothing calling it, so it merged and deployed but could not be owner reviewed until CIVIS-15092
 wired it in.
 
+## Finishing a Feature
+
+When you implemented a feature (not when reviewing someone else's work), it is not complete until
+these steps are done, in order:
+
+1. **Open a PR.** Push the branch and open a pull request with the changes (load `git-workflow`
+   and `github-prs`). This rule counts as my go-ahead to push and open the PR, unless the repo's
+   own instructions forbid committing without asking; then ask me first.
+2. **Pick the review effort.** Choose `medium`, `high`, or `xhigh` from the size and risk of the
+   change. Almost never use `low` or `max`. If you think one of those is warranted, ask me before
+   starting the review, and say why.
+3. **Spawn a zero-context reviewer.** Start a fresh subagent (not a fork) and set its effort to
+   the level you picked. Give it only the PR number or URL, the repo, and the Jira ticket key. If
+   there is no ticket, give it the feature's goal as I stated it, in one or two sentences. Do not
+   pass your reasoning, summaries, or opinions about the change, so its read is not anchored on
+   yours. Ask it to follow the Code Review rules below and return its findings with file and line
+   for each; it does not post anything itself.
+4. **Post the findings on the PR.** Batch them into one GitHub review, with inline comments where
+   they apply, and leave it pending (not submitted), per the `github-prs` skill. If there are no
+   findings, still post a pending review that says so.
+5. **Report back.** Give me the PR link, the effort level and why, and a short summary of the
+   findings. Fixing them is a separate step I decide on.
+
 ## Code Review
 
+- These rules also apply to the reviewer subagent in Finishing a Feature.
 - Before reviewing a PR, read its Jira ticket to learn what the change is meant to do. Find the
   ticket key in the branch name, PR title, or PR description. If there is no ticket, ask me for
   the intent instead of guessing it from the diff.
