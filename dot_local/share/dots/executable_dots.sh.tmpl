@@ -1,0 +1,469 @@
+#!/usr/bin/env bash
+# dots.sh: install, check, and report on packages that `chezmoi apply` no longer installs.
+#   dots.sh install [group...]   install named groups, or every pending group
+#   dots.sh check                print each group's pending summary
+#   dots.sh status               short summary used after `chezmoi apply`
+
+DOTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# shellcheck source=/dev/null
+. "$DOTS_DIR/common.sh"
+# shellcheck source=/dev/null
+. "$DOTS_DIR/validate.sh"
+for _f in "$DOTS_DIR"/groups/*.sh; do
+  # shellcheck source=/dev/null
+  . "$_f"
+done
+unset _f
+# Tests redefine group functions here; sourced last so it wins.
+# shellcheck source=/dev/null
+[ -n "${DOTS_TEST_OVERRIDES:-}" ] && . "$DOTS_TEST_OVERRIDES"
+
+# Homebrew holds a global lock, and it installs the build tools that mise's
+# source builds (postgres) need, so brew runs alone first. Then casks runs
+# beside the mise lane: mise first (it installs the runtimes), then the
+# language managers together.
+DOTS_LANE_BREW=(brew)
+DOTS_LANE_A=(casks)
+DOTS_LANE_B_FIRST=(mise)
+DOTS_LANE_B_PARALLEL=(cargo npm pip go gem bun)
+
+# Shims must never install a missing runtime on their own (status runs on
+# every apply). The mise group still runs `mise install` explicitly.
+export MISE_AUTO_INSTALL=0
+
+# Check and install against the global toolset, wherever this was run from.
+# A project's mise.toml (this repo pins node 22) plus a mise-activated shell
+# put that project's runtimes first on PATH, and Homebrew's own node can sit
+# ahead of mise's, so `npm root -g` would list the wrong node's packages.
+# mise resolves its config from the cwd, so cd first, then put the global
+# runtimes' bin dirs at the front of PATH.
+cd "$HOME" || exit 1
+if command -v mise >/dev/null 2>&1; then
+  _dots_bins=$(mise bin-paths 2>/dev/null | tr '\n' ':')
+  PATH="${_dots_bins}${PATH}"
+  unset _dots_bins
+fi
+
+DOTS_STATE_DIR="${DOTS_STATE_DIR:-$HOME/.local/state/dots}"
+DOTS_LOG_DIR="$DOTS_STATE_DIR/logs"
+DOTS_PROGRESS_DIR="$DOTS_STATE_DIR/progress"
+DOTS_TMP=""
+
+DOTS_INTERRUPT_FLAG="$DOTS_STATE_DIR/interrupted"
+
+# shellcheck disable=SC2329  # reached through the EXIT/INT/TERM traps
+# Print every descendant of $1, parents before children.
+_dots_descendants() {
+  local c
+  for c in $(pgrep -P "$1" 2>/dev/null); do
+    echo "$c"
+    _dots_descendants "$c"
+  done
+}
+
+# Stop every background job (lanes, group bodies, keep-alive and its sleep).
+# Background jobs ignore SIGINT, so Ctrl-C would otherwise orphan them.
+# Freeze the whole tree first so nothing can start a new child, kill it, and
+# sweep again until nothing is left (a process may have forked mid-walk).
+# shellcheck disable=SC2329
+_dots_cleanup() {
+  local pids p
+  for _ in 1 2 3 4 5; do
+    pids=$(_dots_descendants $$)
+    [ -n "$pids" ] || break
+    for p in $pids; do kill -STOP "$p" 2>/dev/null; done
+    for p in $pids; do kill -KILL "$p" 2>/dev/null; done
+  done
+  [ -n "$DOTS_TMP" ] && rm -rf "$DOTS_TMP"
+  return 0
+}
+
+# shellcheck disable=SC2329
+_dots_on_interrupt() {
+  trap - INT TERM EXIT
+  # Flag first so lanes start no new group while cleanup runs.
+  mkdir -p "$DOTS_STATE_DIR" && : >"$DOTS_INTERRUPT_FLAG"
+  _dots_cleanup
+  echo "⛔ Interrupted"
+  exit 130
+}
+
+# Groups that need another group first. Prints the dependency, if any.
+_dots_dep_of() {
+  case "$1" in
+    casks) echo brew ;;
+    cargo | npm | pip | go | gem | bun) echo mise ;;
+  esac
+}
+
+# Returns 0 (and says so) when g's dependency ran this time and what g needs
+# is still missing. A failed formula or tool alone doesn't block a group.
+# A skipped group never ran its install, so it stays pending for the next status.
+_dots_skip_if_dep_missing() {
+  local g=$1 dep out what=""
+  dep=$(_dots_dep_of "$g")
+  [ -n "$dep" ] || return 1
+  [ -e "$DOTS_STATE_DIR/result/$dep" ] || return 1
+  if [ "$g" = casks ]; then
+    _dots_have brew || what=brew
+  else
+    # The group's pending check names the missing runtime.
+    out=$("_dots_${g}_pending" 2>/dev/null)
+    case "$out" in
+      *"not installed (run after mise)"*) what=${out%% *} ;;
+    esac
+  fi
+  [ -n "$what" ] || return 1
+  echo "⏭ $g skipped ($what missing)"
+  echo 1 >"$DOTS_STATE_DIR/result/$g"
+  return 0
+}
+
+_dots_is_group() {
+  local g
+  for g in "${DOTS_GROUPS[@]}"; do
+    [ "$g" = "$1" ] && return 0
+  done
+  return 1
+}
+
+_dots_in_list() {
+  case " $2 " in *" $1 "*) return 0 ;; esac
+  return 1
+}
+
+# Subshell body for one group. A subshell can't set the parent's variables, so
+# the result and the "changed" flag travel through files.
+_dots_group_body() {
+  local g=$1 rc
+  (
+    DOTS_CHANGED=0
+    "_dots_${g}_install"
+    rc=$?
+    [ "$DOTS_CHANGED" = 1 ] && touch "$DOTS_STATE_DIR/changed/$g"
+    echo "$rc" >"$DOTS_STATE_DIR/result/$g"
+    exit "$rc"
+  )
+}
+
+# _dots_report GROUP RC [live]: pass "live" when output already went to the terminal.
+_dots_report() {
+  local log="$DOTS_LOG_DIR/$1.log" ok=0 bad=0 start detail=""
+  if [ "${3:-}" != live ] && [ -e "$log" ]; then
+    ok=$(grep -c '^  ✓ ' "$log")
+    bad=$(grep -c '^  ✗ ' "$log")
+  fi
+  [ "$ok" -gt 0 ] && detail="$ok ok"
+  [ "$bad" -gt 0 ] && detail="${detail:+$detail, }$bad failed"
+  start=$(cat "$DOTS_PROGRESS_DIR/$1.start" 2>/dev/null)
+  [ -n "$start" ] && detail="${detail:+$detail, }$(_dots_fmt_secs $(($(date +%s) - start)))"
+  if [ "$2" = 0 ]; then
+    echo "✓ $1${detail:+ ($detail)}"
+  elif [ "${3:-}" != live ] && [ -e "$log" ]; then
+    echo "✗ $1 (${detail:+$detail, }see ~$(printf '%s' "${log#"$HOME"}"))"
+  else
+    echo "✗ $1${detail:+ ($detail)}"
+  fi
+}
+
+# _dots_fmt_secs N: 45 -> 45s, 72 -> 1m12s
+_dots_fmt_secs() {
+  if [ "$1" -lt 60 ]; then
+    echo "${1}s"
+  else
+    echo "$(($1 / 60))m$(($1 % 60))s"
+  fi
+}
+
+# Announce a group and stamp its start time (the watcher and report use it).
+_dots_start() {
+  echo "▶ $1: $(cat "$DOTS_PROGRESS_DIR/$1.summary" 2>/dev/null)"
+  date +%s >"$DOTS_PROGRESS_DIR/$1.start"
+}
+
+# _dots_watch PID...: while the lanes run, the parent alone prints progress,
+# so a group's "✓" line can never land before its last package line. Lanes
+# write logs and result files; this relays new "  ✓ pkg" log lines as
+# "  <group> ✓ pkg", reports each group once its result file appears, and
+# prints a heartbeat when nothing has been printed for a while (brew, casks
+# and mise install quietly).
+_dots_watch() {
+  local p alive g now last
+  last=$(date +%s)
+  while :; do
+    alive=0
+    for p in "$@"; do kill -0 "$p" 2>/dev/null && alive=1; done
+    _dots_watch_tick && last=$(date +%s)
+    [ "$alive" = 1 ] || break
+    now=$(date +%s)
+    if [ $((now - last)) -ge "${DOTS_HEARTBEAT:-20}" ]; then
+      local running=""
+      for g in $_dots_selected; do
+        [ -e "$DOTS_PROGRESS_DIR/$g.start" ] && [ ! -e "$DOTS_PROGRESS_DIR/$g.done" ] || continue
+        running="${running:+$running, }$g ($(_dots_fmt_secs $((now - $(cat "$DOTS_PROGRESS_DIR/$g.start")))))"
+      done
+      [ -n "$running" ] && echo "⏳ still working: $running"
+      last=$now
+    fi
+    sleep 0.5
+  done
+  for p in "$@"; do wait "$p"; done
+  _dots_watch_tick
+  return 0
+}
+
+# One pass over the running groups. Returns 0 when it printed anything.
+_dots_watch_tick() {
+  local g log seen n line printed=1
+  for g in $_dots_selected; do
+    [ -e "$DOTS_PROGRESS_DIR/$g.start" ] && [ ! -e "$DOTS_PROGRESS_DIR/$g.done" ] || continue
+    log="$DOTS_LOG_DIR/$g.log"
+    seen=$(cat "$DOTS_PROGRESS_DIR/$g.seen" 2>/dev/null || echo 0)
+    n=$(wc -l <"$log" 2>/dev/null | tr -d ' ')
+    n=${n:-0}
+    if [ "$n" -gt "$seen" ]; then
+      # wc -l counts finished lines only, so a half-written line waits a tick.
+      while IFS= read -r line; do
+        echo "  $g ${line#  }"
+        printed=0
+      done < <(sed -n "$((seen + 1)),${n}p" "$log" | grep -E '^  (✓|✗) ')
+      echo "$n" >"$DOTS_PROGRESS_DIR/$g.seen"
+    fi
+    if [ -e "$DOTS_STATE_DIR/result/$g" ]; then
+      _dots_report "$g" "$(cat "$DOTS_STATE_DIR/result/$g")"
+      : >"$DOTS_PROGRESS_DIR/$g.done"
+      printed=0
+    fi
+  done
+  return "$printed"
+}
+
+# Run groups one after another, each in the background so its output goes to a log.
+_dots_lane_seq() {
+  local g pid rc
+  for g in "$@"; do
+    [ -e "$DOTS_INTERRUPT_FLAG" ] && return 0
+    _dots_skip_if_dep_missing "$g" && continue
+    _dots_start "$g"
+    _dots_group_body "$g" >"$DOTS_LOG_DIR/$g.log" 2>&1 &
+    pid=$!
+    wait "$pid"
+  done
+}
+
+# Run groups at once (the parent's _dots_watch reports each as it finishes).
+_dots_lane_par() {
+  local g
+  [ $# -gt 0 ] || return 0
+  for g in "$@"; do
+    [ -e "$DOTS_INTERRUPT_FLAG" ] && break
+    _dots_skip_if_dep_missing "$g" && continue
+    _dots_start "$g"
+    _dots_group_body "$g" >"$DOTS_LOG_DIR/$g.log" 2>&1 &
+  done
+  wait
+}
+
+_dots_filter_selected() {
+  local g
+  for g in "$@"; do
+    _dots_in_list "$g" "$_dots_selected" && printf '%s ' "$g"
+  done
+}
+
+# Ask for sudo once, before any lane starts. Sets _dots_selected without
+# skipped groups and _dots_skipped to the names removed.
+_dots_sudo_pause() {
+  local g need="" joined="" answer="" skip=0
+  _dots_skipped=""
+  for g in $_dots_selected; do
+    "_dots_${g}_needs_sudo" && need="$need $g"
+  done
+  [ -n "$need" ] || return 0
+  sudo -n true 2>/dev/null && { _dots_start_keepalive; return 0; }
+
+  for g in $need; do joined="${joined:+$joined, }$g"; done
+  printf '🔑 %s may need sudo. Request it now, then press Enter (s to skip %s) ' "$joined" "$joined"
+  # EOF (no terminal) counts as skip: never run sudo unattended.
+  read -r answer || answer=s
+  echo
+  if [ "$answer" = s ]; then
+    skip=1
+  elif ! sudo -v; then
+    skip=1
+  fi
+
+  if [ "$skip" = 1 ]; then
+    local kept=""
+    for g in $_dots_selected; do
+      if _dots_in_list "$g" "$need"; then
+        _dots_skipped="$_dots_skipped $g"
+      else
+        kept="$kept $g"
+      fi
+    done
+    _dots_selected=$kept
+  else
+    _dots_start_keepalive
+  fi
+}
+
+# Refresh the sudo ticket while installs run. Sleeps first so a quick run
+# never touches sudo again.
+_dots_start_keepalive() {
+  # Detach stdio so a command substitution around dots.sh never waits on it.
+  ( while :; do sleep 50; sudo -n -v || exit; done ) >/dev/null 2>&1 </dev/null &
+}
+
+_dots_cmd_install() {
+  local g wanted="" failed=0 laneBrew laneA laneB1 laneB2 pidA pidB summary header="" t0
+  for g in "$@"; do
+    if ! _dots_is_group "$g"; then
+      echo "Unknown group: $g"
+      echo "Valid groups: ${DOTS_GROUPS[*]}"
+      return 2
+    fi
+  done
+
+  mkdir -p "$DOTS_PROGRESS_DIR"
+  rm -f "$DOTS_PROGRESS_DIR"/*
+  # Walk DOTS_GROUPS so the run order is fixed whatever order was typed. Keep
+  # each pending summary for the header and the group's start line.
+  for g in "${DOTS_GROUPS[@]}"; do
+    if [ $# -gt 0 ]; then
+      _dots_in_list "$g" "$*" || continue
+      summary=$("_dots_${g}_pending" 2>/dev/null) || summary="up to date, running anyway"
+    else
+      summary=$("_dots_${g}_pending" 2>/dev/null) || continue
+    fi
+    wanted="$wanted $g"
+    echo "$summary" >"$DOTS_PROGRESS_DIR/$g.summary"
+  done
+
+  trap _dots_on_interrupt INT TERM
+  trap _dots_cleanup EXIT
+
+  if [ -z "$wanted" ]; then
+    echo "✅ Nothing to install"
+    return 0
+  fi
+
+  _dots_selected=$wanted
+  _dots_sudo_pause
+  [ -n "$_dots_skipped" ] && failed=1
+
+  for g in $_dots_selected; do
+    header="${header:+$header, }$g ($(cat "$DOTS_PROGRESS_DIR/$g.summary"))"
+  done
+  [ -n "$header" ] && echo "📦 Installing: $header"
+  t0=$(date +%s)
+
+  mkdir -p "$DOTS_LOG_DIR" "$DOTS_STATE_DIR/changed" "$DOTS_STATE_DIR/result"
+  rm -f "$DOTS_STATE_DIR"/changed/* "$DOTS_STATE_DIR"/result/* "$DOTS_INTERRUPT_FLAG"
+  # A group skipped at the sudo prompt counts as failed for its dependents.
+  for g in $_dots_skipped; do echo 1 >"$DOTS_STATE_DIR/result/$g"; done
+
+  if [ "${DOTS_SERIAL:-0}" = 1 ]; then
+    # Debugging mode: one group at a time, output straight to the terminal.
+    local rc
+    for g in $_dots_selected; do
+      _dots_skip_if_dep_missing "$g" && continue
+      _dots_start "$g"
+      _dots_group_body "$g"
+      rc=$?
+      _dots_report "$g" "$rc" live
+    done
+  else
+    laneBrew=$(_dots_filter_selected "${DOTS_LANE_BREW[@]}")
+    laneA=$(_dots_filter_selected "${DOTS_LANE_A[@]}")
+    laneB1=$(_dots_filter_selected "${DOTS_LANE_B_FIRST[@]}")
+    laneB2=$(_dots_filter_selected "${DOTS_LANE_B_PARALLEL[@]}")
+    # shellcheck disable=SC2086
+    ( _dots_lane_seq $laneBrew ) &
+    _dots_watch $!
+    # shellcheck disable=SC2086
+    ( _dots_lane_seq $laneA ) &
+    pidA=$!
+    # shellcheck disable=SC2086
+    ( _dots_lane_seq $laneB1; _dots_lane_par $laneB2 ) &
+    pidB=$!
+    _dots_watch "$pidA" "$pidB"
+  fi
+
+  local bad=""
+  for g in $_dots_selected $_dots_skipped; do
+    [ "$(cat "$DOTS_STATE_DIR/result/$g" 2>/dev/null)" = 0 ] || bad="${bad:+$bad, }$g"
+  done
+  [ -n "$bad" ] && failed=1
+  if [ -n "$bad" ]; then
+    echo "⚠️ Finished in $(_dots_fmt_secs $(($(date +%s) - t0))), not done: $bad"
+  else
+    echo "🎉 Finished in $(_dots_fmt_secs $(($(date +%s) - t0)))"
+  fi
+
+  if [ -n "$(ls -A "$DOTS_STATE_DIR/changed" 2>/dev/null)" ]; then
+    rm -f "$DOTS_STATE_DIR"/changed/*
+    echo "🔄 Re-running chezmoi apply so new tools load in your shell..."
+    chezmoi apply || failed=1
+  fi
+  return "$failed"
+}
+
+_dots_cmd_check() {
+  local g line
+  _dots_validate_static
+  _dots_validate_network
+  for g in "${DOTS_GROUPS[@]}"; do
+    if line=$("_dots_${g}_pending"); then
+      echo "$g: $line"
+    fi
+  done
+  return 0
+}
+
+_dots_cmd_status() {
+  local g label labels="" names="" brew_missing=0 tmp
+  _dots_validate_static
+  _dots_validate_network
+  if ! _dots_have brew && _dots_brew_needs_sudo; then
+    brew_missing=1
+  fi
+  # Run every pending check at once; each writes its exit code to a temp file.
+  tmp=$(mktemp -d)
+  DOTS_TMP=$tmp
+  trap _dots_on_interrupt INT TERM
+  trap _dots_cleanup EXIT
+  for g in "${DOTS_GROUPS[@]}"; do
+    { "_dots_${g}_pending" >/dev/null 2>&1; echo $? >"$tmp/$g"; } &
+  done
+  wait
+  for g in "${DOTS_GROUPS[@]}"; do
+    [ "$(cat "$tmp/$g" 2>/dev/null)" = 0 ] || continue
+    label=$g
+    if [ "$g" = casks ] || { [ "$g" = brew ] && [ "$brew_missing" = 1 ]; }; then
+      label="$g 🔑"
+    fi
+    labels="${labels:+$labels, }$label"
+    names="${names:+$names }$g"
+  done
+  rm -rf "$tmp"
+
+  if [ -z "$names" ]; then
+    echo "✅ All packages installed"
+    return 0
+  fi
+  echo "📦 Not installed yet: $labels"
+  echo "   ▶ dots-install $names"
+  if [ "$brew_missing" = 1 ]; then
+    echo "   (new machine? open a new shell first so dots-install is defined)"
+  fi
+  return 0
+}
+
+case "${1:-}" in
+  install) shift; _dots_cmd_install "$@"; exit $? ;;
+  check) _dots_cmd_check; exit $? ;;
+  status) _dots_cmd_status; exit 0 ;;
+  *) echo "Usage: dots.sh {install [group...]|check|status}" >&2; exit 2 ;;
+esac

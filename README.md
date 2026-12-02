@@ -2,7 +2,7 @@
 
 Personal macOS dotfiles managed with [chezmoi](https://www.chezmoi.io/). The shell is zsh, the editor is
 Neovim, and the theme is Catppuccin. Every package is declared in `.chezmoidata/*.yaml` and installed by
-`chezmoi apply`, never by hand.
+`dots-install`, never by hand.
 
 ## Set up a fresh Mac
 
@@ -17,8 +17,9 @@ sh -c "$(curl -fsLS get.chezmoi.io)" -- -b ~/.local/bin init --apply thatguyinab
 domain `com.chezmoi.config`, so re-running `chezmoi init` later asks nothing.
 
 Apply then runs the `run_once_` and `run_onchange_` scripts in `.chezmoiscripts/`. They set the machine
-hostname, install Homebrew formulae and casks, mise, rustup, and Claude Code, then install the
-mise, cargo, npm, pip, go, gem, and bun packages.
+hostname and configure the machine, and they install mise, rustup, and Claude Code. Everything else,
+including Homebrew itself, comes from the `▶ dots-install <groups>` line that apply prints at the end
+(for example `dots-install brew` and `dots-install casks`).
 
 Work tokens are not part of this repo. Add them by hand to `~/mise.toml` (see "Work secrets" in
 `AGENTS.md`).
@@ -35,7 +36,13 @@ chezmoi edit <file>       # alias: cze
 chezmoi cd                # alias: czcd
 chezmoi update            # alias: czu, pulls the repo and applies
 chezmoi status            # alias: czs
+dots-install              # install what apply says is missing
 ```
+
+`chezmoi apply` does not install packages. It ends with a `▶ dots-install <groups>` line when
+something is missing, and you run `dots-install` to install it. It asks for your password once, for
+casks. Groups install in parallel lanes. Set `DOTS_SERIAL=1` to run them one at a time.
+To see what is pending without installing, run `dots-install --check`.
 
 Edit the chezmoi source (`dot_config/...`, `.chezmoidata/*.yaml`), not the files in `~/.config/`.
 To add or remove a package, edit the matching YAML file in `.chezmoidata/`. To uninstall, set
@@ -60,7 +67,8 @@ gitleaks, and a spell-list sorter. They are defined in `.lefthook.yml`.
 | ---------------------- | --------------------------------------------------- |
 | `.chezmoidata/`        | Package lists, aliases, and shared settings (YAML)  |
 | `.chezmoitemplates/`   | Shared template code that reads that data           |
-| `.chezmoiscripts/`     | Install scripts that run during `chezmoi apply`     |
+| `.chezmoiscripts/`     | Scripts that run during `chezmoi apply`             |
+| `dot_local/share/dots/`| Source for `dots-install` (package installs)        |
 | `dot_config/`          | Source for `~/.config/` (nvim, tmux, ghostty, etc.) |
 | `docs/cheatsheets/`    | Keybinding and alias quick references               |
 

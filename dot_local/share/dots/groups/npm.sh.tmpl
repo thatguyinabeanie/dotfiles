@@ -1,0 +1,131 @@
+# shellcheck shell=bash disable=SC2034
+# npm group: global Node packages. Mason also installs some of these for Neovim.
+
+_DOTS_NPM_PACKAGES=(
+{{- range .language_servers }}
+{{- if and (has "npm" .installer) (ne (toString (get . "install")) "false") }}
+"{{ .name }}"
+{{- end }}
+{{- end }}
+{{- range .formatters }}
+{{- if and (has "npm" .installer) (ne (toString (get . "install")) "false") }}
+"{{ .name }}"
+{{- end }}
+{{- end }}
+{{- range .linters }}
+{{- if and (has "npm" .installer) (ne (toString (get . "install")) "false") }}
+"{{ .name }}"
+{{- end }}
+{{- end }}
+{{- range .agents }}
+{{- if and (has "npm" .installer) (ne (toString (get . "install")) "false") }}
+"{{ .name }}"
+{{- end }}
+{{- end }}
+)
+
+_DOTS_NPM_REMOVE=({{ template "queries/removed-packages.tmpl" (dict "PackageManager" "npm" "root" .) }})
+
+# npm ls -g exits 1 on unrelated tree problems, so look for the package dir instead
+_dots_npm_is_installed() { [[ -d "$(npm root -g)/$1" ]]; }
+_dots_npm_remove() { npm uninstall -g "$1"; }
+
+# _dots_npm_list: print installed global package names, one per line.
+# Scoped packages live one level down (@scope/name).
+_dots_npm_list() {
+  local root entry sub
+  root=$(npm root -g 2>/dev/null) || return 0
+  [ -d "$root" ] || return 0
+  for entry in "$root"/*; do
+    [ -e "$entry" ] || continue
+    case "${entry##*/}" in
+      @*)
+        for sub in "$entry"/*; do
+          [ -e "$sub" ] && echo "${entry##*/}/${sub##*/}"
+        done
+        ;;
+      *) echo "${entry##*/}" ;;
+    esac
+  done
+}
+
+# _dots_npm_plan: one listing call, then "install SPEC" / "remove NAME" lines.
+_dots_npm_plan() {
+  local pkg line have=()
+  while IFS= read -r line; do
+    have+=("$line")
+  done < <(_dots_npm_list)
+  for pkg in ${_DOTS_NPM_PACKAGES[@]+"${_DOTS_NPM_PACKAGES[@]}"}; do
+    if [ -n "$(_dots_missing "$pkg" -- ${have[@]+"${have[@]}"})" ]; then
+      printf 'install %s\n' "$pkg"
+    fi
+  done
+  for pkg in ${_DOTS_NPM_REMOVE[@]+"${_DOTS_NPM_REMOVE[@]}"}; do
+    if [ -z "$(_dots_missing "$pkg" -- ${have[@]+"${have[@]}"})" ]; then
+      printf 'remove %s\n' "$pkg"
+    fi
+  done
+  return 0
+}
+
+_dots_npm_pending() {
+  local plan ins rem parts=""
+  [ ${#_DOTS_NPM_PACKAGES[@]} -gt 0 ] || [ ${#_DOTS_NPM_REMOVE[@]} -gt 0 ] || return 1
+  if ! mise which node >/dev/null 2>&1; then
+    echo "node not installed (run after mise)"
+    return 0
+  fi
+  plan=$(_dots_npm_plan)
+  ins=$(printf '%s\n' "$plan" | grep -c '^install ')
+  rem=$(printf '%s\n' "$plan" | grep -c '^remove ')
+  [ "$ins" -gt 0 ] && parts="$ins to install"
+  [ "$rem" -gt 0 ] && parts="${parts:+$parts, }$rem to remove"
+  [ -z "$parts" ] && return 1
+  echo "$parts"
+}
+
+_dots_npm_install() {
+  local package line failed=0 missing=()
+
+  if ! mise which node >/dev/null 2>&1; then
+    echo "node not installed (run after mise)"
+    return 1
+  fi
+
+  if [[ ${#_DOTS_NPM_REMOVE[@]} -gt 0 ]]; then
+    uninstall_packages _dots_npm_is_installed _dots_npm_remove "${_DOTS_NPM_REMOVE[@]}"
+  fi
+
+  while IFS= read -r line; do
+    [ -n "$line" ] && missing+=("$line")
+  done < <(_dots_npm_plan | sed -n 's/^install //p')
+
+  if [[ ${#missing[@]} -eq 0 ]]; then
+    log_summary "✓ All ${#_DOTS_NPM_PACKAGES[@]} npm packages up to date"
+    return 0
+  fi
+
+  log_section "📦 Global NPM Installation (${#missing[@]} packages)"
+
+  # Try bulk install for missing packages, then fall back to one at a time
+  if npm install -g "${missing[@]}" >> "$LOG_FILE" 2>&1; then
+    for package in "${missing[@]}"; do
+      log_install_result "ok" "$package"
+    done
+    DOTS_CHANGED=1
+  else
+    log_detail "Bulk install failed, installing individually..."
+    for package in "${missing[@]}"; do
+      if npm install -g "$package" >> "$LOG_FILE" 2>&1; then
+        log_install_result "ok" "$package"
+        DOTS_CHANGED=1
+      else
+        log_install_result "fail" "$package"
+        failed=1
+      fi
+    done
+  fi
+  return "$failed"
+}
+
+_dots_npm_needs_sudo() { return 1; }

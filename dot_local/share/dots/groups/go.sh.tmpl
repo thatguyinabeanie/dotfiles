@@ -1,0 +1,139 @@
+# shellcheck shell=bash disable=SC2034
+# go group: global Go tools installed with `go install`.
+
+_DOTS_GO_PACKAGES=(
+{{- range .language_servers }}
+{{- if and (has "go" .installer) (ne (toString (get . "install")) "false") }}
+{{- if hasKey . "install_command" }}
+"{{ .install_command }}"
+{{- else }}
+"{{ .name }}@latest"
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range .formatters }}
+{{- if and (has "go" .installer) (ne (toString (get . "install")) "false") }}
+{{- if hasKey . "install_command" }}
+"{{ .install_command }}"
+{{- else }}
+"{{ .name }}@latest"
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range .linters }}
+{{- if and (has "go" .installer) (ne (toString (get . "install")) "false") }}
+{{- if hasKey . "install_command" }}
+"{{ .install_command }}"
+{{- else }}
+"{{ .name }}@latest"
+{{- end }}
+{{- end }}
+{{- end }}
+)
+
+_DOTS_GO_REMOVE=({{ template "queries/removed-packages.tmpl" (dict "PackageManager" "go" "root" .) }})
+
+# The old script put GOPATH/bin on PATH before any go call; pending needs it too.
+_dots_go_path() {
+  export GOPATH="${GOPATH:-$HOME/go}"
+  export PATH="$GOPATH/bin:$PATH"
+}
+
+# Binary name is the last component of the module path (before @)
+_dots_go_binary_name() {
+  local pkg="$1"
+  basename "${pkg%@*}"
+}
+
+# go install writes to GOBIN when set (mise sets it), else to GOPATH/bin.
+# The GOPATH test keeps a failed lookup from resolving to /bin.
+_dots_go_bin_dir() {
+  local gobin gopath
+  gobin="$(go env GOBIN)" && gopath="$(go env GOPATH)" && [[ -n "$gopath" ]] && echo "${gobin:-$gopath/bin}"
+}
+_dots_go_is_installed() {
+  local dir
+  dir="$(_dots_go_bin_dir)" && [[ -x "$dir/$(_dots_go_binary_name "$1")" ]]
+}
+_dots_go_remove() {
+  local dir
+  dir="$(_dots_go_bin_dir)" && rm -f "$dir/$(_dots_go_binary_name "$1")"
+}
+
+# _dots_go_missing: print each configured module whose binary is not in the bin dir, one per line.
+# _dots_go_plan: one listing call (the bin dir), then "install SPEC" / "remove NAME" lines.
+_dots_go_plan() {
+  local pkg dir line have=()
+  dir=$(_dots_go_bin_dir) || return 0
+  while IFS= read -r line; do
+    have+=("$line")
+  done < <(ls "$dir" 2>/dev/null)
+  for pkg in ${_DOTS_GO_PACKAGES[@]+"${_DOTS_GO_PACKAGES[@]}"}; do
+    if [ -n "$(_dots_missing "$(_dots_go_binary_name "$pkg")" -- ${have[@]+"${have[@]}"})" ]; then
+      printf 'install %s\n' "$pkg"
+    fi
+  done
+  for pkg in ${_DOTS_GO_REMOVE[@]+"${_DOTS_GO_REMOVE[@]}"}; do
+    if [ -z "$(_dots_missing "$(_dots_go_binary_name "$pkg")" -- ${have[@]+"${have[@]}"})" ]; then
+      printf 'remove %s\n' "$pkg"
+    fi
+  done
+  return 0
+}
+
+_dots_go_pending() {
+  local plan ins rem parts=""
+  [ ${#_DOTS_GO_PACKAGES[@]} -gt 0 ] || [ ${#_DOTS_GO_REMOVE[@]} -gt 0 ] || return 1
+  if ! mise which go >/dev/null 2>&1; then
+    echo "go not installed (run after mise)"
+    return 0
+  fi
+  _dots_go_path
+  plan=$(_dots_go_plan)
+  ins=$(printf '%s\n' "$plan" | grep -c '^install ')
+  rem=$(printf '%s\n' "$plan" | grep -c '^remove ')
+  [ "$ins" -gt 0 ] && parts="$ins to install"
+  [ "$rem" -gt 0 ] && parts="${parts:+$parts, }$rem to remove"
+  [ -z "$parts" ] && return 1
+  echo "$parts"
+}
+
+_dots_go_install() {
+  local pkg binary line failed=0 missing=()
+
+  if ! mise which go >/dev/null 2>&1; then
+    echo "go not installed (run after mise)"
+    return 1
+  fi
+
+  _dots_go_path
+
+  log_section "🐹 Go Packages"
+
+  if [[ ${#_DOTS_GO_REMOVE[@]} -gt 0 ]]; then
+    uninstall_packages _dots_go_is_installed _dots_go_remove "${_DOTS_GO_REMOVE[@]}"
+  fi
+
+  while IFS= read -r line; do
+    [ -n "$line" ] && missing+=("$line")
+  done < <(_dots_go_plan | sed -n 's/^install //p')
+
+  if [[ ${#missing[@]} -eq 0 ]]; then
+    log_summary "✓ All ${#_DOTS_GO_PACKAGES[@]} go packages up to date"
+    return 0
+  fi
+
+  for pkg in "${missing[@]}"; do
+    binary=$(_dots_go_binary_name "$pkg")
+    if go install "$pkg" >> "$LOG_FILE" 2>&1; then
+      log_install_result "ok" "$binary"
+      DOTS_CHANGED=1
+    else
+      log_install_result "fail" "$binary"
+      failed=1
+    fi
+  done
+  return "$failed"
+}
+
+_dots_go_needs_sudo() { return 1; }

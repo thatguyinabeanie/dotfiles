@@ -1,0 +1,157 @@
+# shellcheck shell=bash disable=SC2034
+# cargo group: global Rust packages. Mason also installs some of these for Neovim.
+
+_DOTS_CARGO_PACKAGES=(
+{{- range .language_servers }}
+{{- if and (has "cargo" .installer) (ne (toString (get . "install")) "false") }}
+{{- if hasKey . "install_command" }}
+"{{ .install_command }}"
+{{- else }}
+"{{ .name }}"
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range .formatters }}
+{{- if and (has "cargo" .installer) (ne (toString (get . "install")) "false") }}
+{{- if hasKey . "install_command" }}
+"{{ .install_command }}"
+{{- else }}
+"{{ .name }}"
+{{- end }}
+{{- end }}
+{{- end }}
+{{- range .linters }}
+{{- if and (has "cargo" .installer) (ne (toString (get . "install")) "false") }}
+{{- if hasKey . "install_command" }}
+"{{ .install_command }}"
+{{- else }}
+"{{ .name }}"
+{{- end }}
+{{- end }}
+{{- end }}
+{{- /* cargo-binstall is installed separately, first, because it speeds up the rest */}}
+{{- range .dev_tools }}
+{{- if and (has "cargo" .installer) (ne .name "cargo-binstall") (ne (toString (get . "install")) "false") }}
+{{- if hasKey . "install_command" }}
+"{{ .install_command }}"
+{{- else }}
+"{{ .name }}"
+{{- end }}
+{{- end }}
+{{- end }}
+)
+
+_DOTS_CARGO_REMOVE=({{ template "queries/removed-packages.tmpl" (dict "PackageManager" "cargo" "root" .) }})
+
+# _dots_cargo_tool_name SPEC: crate name for a plain crate or a "cargo install ..." command.
+_dots_cargo_tool_name() {
+  local spec="$1" tool_name
+  if [[ "$spec" == *"cargo install"* ]]; then
+    tool_name=$(echo "$spec" | sed -n 's/.*--git.*\/\([^/]*\)\.git \([^ ]*\).*/\2/p')
+    [[ -z "$tool_name" ]] && tool_name=$(echo "$spec" | awk '{print $NF}')
+    echo "$tool_name"
+  else
+    echo "$spec"
+  fi
+}
+
+_dots_cargo_is_installed() { grep -q "^$1 " <<< "$(cargo install --list 2>/dev/null)"; }
+_dots_cargo_remove() { cargo uninstall "$1"; }
+
+# _dots_cargo_missing: print each configured spec whose crate is not installed, one per line.
+# _dots_cargo_plan: one listing call, then "install SPEC" / "remove NAME" lines.
+_dots_cargo_plan() {
+  local pkg line have=()
+  while IFS= read -r line; do
+    have+=("$line")
+  done < <(cargo install --list 2>/dev/null | grep -v '^ ' | awk '{print $1}')
+  for pkg in ${_DOTS_CARGO_PACKAGES[@]+"${_DOTS_CARGO_PACKAGES[@]}"}; do
+    if [ -n "$(_dots_missing "$(_dots_cargo_tool_name "$pkg")" -- ${have[@]+"${have[@]}"})" ]; then
+      printf 'install %s\n' "$pkg"
+    fi
+  done
+  for pkg in ${_DOTS_CARGO_REMOVE[@]+"${_DOTS_CARGO_REMOVE[@]}"}; do
+    if [ -z "$(_dots_missing "$pkg" -- ${have[@]+"${have[@]}"})" ]; then
+      printf 'remove %s\n' "$pkg"
+    fi
+  done
+  return 0
+}
+
+_dots_cargo_pending() {
+  local plan ins rem parts=""
+  [ ${#_DOTS_CARGO_PACKAGES[@]} -gt 0 ] || [ ${#_DOTS_CARGO_REMOVE[@]} -gt 0 ] || return 1
+  if ! mise which cargo >/dev/null 2>&1; then
+    echo "cargo not installed (run after mise)"
+    return 0
+  fi
+  plan=$(_dots_cargo_plan)
+  ins=$(printf '%s\n' "$plan" | grep -c '^install ')
+  rem=$(printf '%s\n' "$plan" | grep -c '^remove ')
+  [ "$ins" -gt 0 ] && parts="$ins to install"
+  [ "$rem" -gt 0 ] && parts="${parts:+$parts, }$rem to remove"
+  [ -z "$parts" ] && return 1
+  echo "$parts"
+}
+
+_dots_cargo_install() {
+  local spec tool_name line failed=0 missing=()
+
+  if ! mise which cargo >/dev/null 2>&1; then
+    echo "cargo not installed (run after mise)"
+    return 1
+  fi
+
+  if [[ ${#_DOTS_CARGO_REMOVE[@]} -gt 0 ]]; then
+    uninstall_packages _dots_cargo_is_installed _dots_cargo_remove "${_DOTS_CARGO_REMOVE[@]}"
+  fi
+
+  while IFS= read -r line; do
+    [ -n "$line" ] && missing+=("$line")
+  done < <(_dots_cargo_plan | sed -n 's/^install //p')
+
+  if [[ ${#missing[@]} -eq 0 ]]; then
+    log_summary "✓ All ${#_DOTS_CARGO_PACKAGES[@]} cargo packages up to date"
+    return 0
+  fi
+
+  log_section "🦀 Global Cargo Installation (${#missing[@]} packages)"
+
+  # cargo-binstall accelerates all other cargo installations
+  if ! _dots_have cargo-binstall; then
+    log_detail "Installing cargo-binstall (enables faster binary installations)..."
+    if cargo install cargo-binstall >> "$LOG_FILE" 2>&1; then
+      log_detail "cargo-binstall installed successfully"
+    else
+      log_detail "Failed to install cargo-binstall, falling back to regular cargo install"
+    fi
+  fi
+
+  for spec in "${missing[@]}"; do
+    if [[ "$spec" == *"cargo install"* ]]; then
+      tool_name=$(_dots_cargo_tool_name "$spec")
+      if eval "$spec" >> "$LOG_FILE" 2>&1; then
+        log_install_result "ok" "$tool_name"
+        DOTS_CHANGED=1
+      else
+        log_install_result "fail" "$tool_name"
+        failed=1
+      fi
+    else
+      if _dots_have cargo-binstall && \
+         cargo binstall --no-confirm "$spec" >> "$LOG_FILE" 2>&1; then
+        log_install_result "ok" "$spec"
+        DOTS_CHANGED=1
+      elif cargo install "$spec" >> "$LOG_FILE" 2>&1; then
+        log_install_result "ok" "$spec"
+        DOTS_CHANGED=1
+      else
+        log_install_result "fail" "$spec"
+        failed=1
+      fi
+    fi
+  done
+  return "$failed"
+}
+
+_dots_cargo_needs_sudo() { return 1; }

@@ -1,0 +1,261 @@
+{{- /*
+Config validation, called by `dots.sh status` and `dots.sh check`.
+
+Static checks run here at render time (Go templates) and are baked in as echo lines, so
+they cost nothing at runtime. The scan mirrors queries/removed-packages.tmpl: same sources,
+same name mapping (mise_name, install_command, mason_name), same loop-guard rule, but a
+clash is reported instead of silently dropped.
+*/ -}}
+{{- $root := . -}}
+{{- $apps := index $root "applications" | default dict -}}
+{{- $sources := list -}}
+{{- range $key := list "dev_tools" "agents" "language_servers" "formatters" "linters" "editor_extensions" -}}
+  {{- $sources = append $sources (index $root $key) -}}
+{{- end -}}
+{{- range $key := list "shared" "personal" "work" -}}
+  {{- $sources = append $sources (index $apps $key) -}}
+{{- end -}}
+{{- /* Each entry becomes "<a|r>:<manager>:<name>"; a = active, r = install:false tombstone */ -}}
+{{- $entries := list -}}
+{{- range $source := $sources -}}
+  {{- range $entry := $source -}}
+    {{- $kind := "a" -}}
+    {{- if eq (toString (get $entry "install")) "false" -}}{{- $kind = "r" -}}{{- end -}}
+    {{- range $manager := $entry.installer -}}
+      {{- $name := $entry.name -}}
+      {{- if eq $manager "mise" -}}
+        {{- $name = get $entry "mise_name" | default $entry.name -}}
+      {{- else if eq $manager "go" -}}
+        {{- $name = get $entry "install_command" | default $entry.name -}}
+      {{- else if eq $manager "mason" -}}
+        {{- $name = get $entry "mason_name" | default $entry.name -}}
+      {{- end -}}
+      {{- $entries = append $entries (printf "%s:%s:%s" $kind $manager $name) -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $entries = $entries | sortAlpha -}}
+{{- $unique := $entries | uniq -}}
+# shellcheck shell=bash
+
+_dots_validate_static() {
+{{- $prev := "" -}}
+{{- range $entries }}
+  {{- if and (eq . $prev) (hasPrefix "a:" .) }}
+  {{- $parts := splitList ":" . }}
+  echo {{ printf "⚠️ duplicate: %s: '%s' is active more than once" (index $parts 1) (join ":" (slice $parts 2)) | quote }}
+  {{- end }}
+  {{- $prev = . }}
+{{- end }}
+{{- range $unique }}
+  {{- if hasPrefix "r:" . }}
+  {{- $parts := splitList ":" . }}
+  {{- if has (printf "a:%s" (trimPrefix "r:" .)) $unique }}
+  echo {{ printf "⚠️ %s: '%s' is both install:false and active" (index $parts 1) (join ":" (slice $parts 2)) | quote }}
+  {{- end }}
+  {{- end }}
+{{- end }}
+  return 0
+}
+
+# Space-separated "<a|r>:<manager>:<name>", limited to the managers with a network check.
+_DOTS_VALIDATE_NAMES="
+{{- range $unique -}}
+  {{- $parts := splitList ":" . -}}
+  {{- if has (index $parts 1) (list "brew" "brew_cask" "npm" "mise") -}}
+    {{- . }} {{ end -}}
+  {{- end -}}
+"
+
+# _dots_validate_known KIND MANAGER NAME: succeed when "<a|r>:MANAGER:NAME" was rendered.
+_dots_validate_known() {
+  case " $_DOTS_VALIDATE_NAMES " in
+    *" $1:$2:$3 "*) return 0 ;;
+  esac
+  return 1
+}
+
+# _dots_validate_run SECS OUT ERR CMD...: run CMD with stdout/stderr to files, killing it after
+# SECS seconds. macOS has no `timeout`, so a background watcher does the killing.
+_dots_validate_run() {
+  local secs=$1 out=$2 err=$3 pid watcher rc
+  shift 3
+  "$@" >"$out" 2>"$err" &
+  pid=$!
+  (
+    sleep "$secs"
+    kill "$pid" 2>/dev/null
+  ) >/dev/null 2>&1 &
+  watcher=$!
+  wait "$pid"
+  rc=$?
+  kill "$watcher" 2>/dev/null
+  wait "$watcher" 2>/dev/null
+  return "$rc"
+}
+
+# _dots_validate_classify RC ERR_FILE PATTERN: 0 = found, 1 = a clear "not found" (stderr
+# matches PATTERN), 2 = unknown (timeout, offline, or any other failure).
+_dots_validate_classify() {
+  [ "$1" = 0 ] && return 0
+  if grep -Eqi "$3" "$2" 2>/dev/null; then
+    return 1
+  fi
+  return 2
+}
+
+# _dots_validate_brew MANAGER NAME KIND: print warnings for one brew or cask name.
+# Returns 0 clean, 1 warned, 2 unknown (nothing printed).
+_dots_validate_brew() {
+  local manager=$1 name=$2 kind=$3 token label flag="" rc
+  if [ "$manager" = brew_cask ]; then
+    flag="--cask"
+    label=cask
+  else
+    label=formula
+  fi
+  # shellcheck disable=SC2086 # $flag is empty or a single option
+  _dots_validate_run 5 "$_DOTS_VAL_OUT" "$_DOTS_VAL_ERR" brew info --json=v2 $flag "$name"
+  rc=$?
+  _dots_validate_classify "$rc" "$_DOTS_VAL_ERR" 'No available|No formulae|No casks|not found'
+  case $? in
+    1)
+      echo "⚠️ $manager: '$name' not found"
+      return 1
+      ;;
+    2) return 2 ;;
+  esac
+  token=$(jq -r '(.casks[0].token // .formulae[0].name) // empty' <"$_DOTS_VAL_OUT" 2>/dev/null)
+  [ -n "$token" ] || return 2
+  # A tap-qualified name (user/tap/foo) legitimately differs from the bare token.
+  if [ "$token" != "${name##*/}" ]; then
+    echo "⚠️ $label '$name' was renamed to '$token'"
+    if [ "$kind" = r ] && _dots_validate_known a "$manager" "$token"; then
+      echo "⚠️ tombstone '$name' resolves to active '$token'; removing it would uninstall '$token'"
+    fi
+    return 1
+  fi
+  return 0
+}
+
+# _dots_validate_check MANAGER NAME KIND: one lookup. Returns 0 clean, 1 warned, 2 unknown.
+_dots_validate_check() {
+  local rc
+  case "$1" in
+    brew | brew_cask) _dots_validate_brew "$1" "$2" "$3"; return ;;
+    npm)
+      _dots_validate_run 5 "$_DOTS_VAL_OUT" "$_DOTS_VAL_ERR" \
+        npm view --fetch-timeout=3000 --fetch-retries=0 "$2" name
+      rc=$?
+      _dots_validate_classify "$rc" "$_DOTS_VAL_ERR" 'E404|404 Not Found'
+      ;;
+    mise)
+      _dots_validate_run 5 "$_DOTS_VAL_OUT" "$_DOTS_VAL_ERR" mise registry "$2"
+      rc=$?
+      _dots_validate_classify "$rc" "$_DOTS_VAL_ERR" 'not found'
+      ;;
+  esac
+  rc=$?
+  if [ "$rc" = 1 ]; then
+    echo "⚠️ $1: '$2' not found"
+  fi
+  return "$rc"
+}
+
+# One cheap reachability check so an offline apply stays silent and fast.
+_dots_validate_probe() {
+  _dots_have curl || return 1
+  curl -fsS -m 2 -o /dev/null https://formulae.brew.sh >/dev/null 2>&1
+}
+
+# _dots_validate_network: check each rendered name against its manager, at most 20 fresh
+# lookups per run. Results are cached under ~/.local/state/dots:
+#   resolved  "<manager> <name>" per clean name, kept forever; the first run seeds it with
+#             every current name (no lookups) so only later additions are checked
+#   warned    "<epoch> <manager> <name> <warning>" per warning line, re-printed for 7 days
+# Managers that are not installed are skipped silently. Offline, timeouts and other
+# failures that are not a clear "not found" are unknown: no warning, nothing cached.
+_dots_validate_network() {
+  local state="$HOME/.local/state/dots" resolved_txt="" fresh="" line epoch rest entry kind
+  local manager name now stale=0 lookups=0 skipped=0 streak=0 probed=0 w rc tmp=""
+  # First run: no lookups at all. Record every current name as resolved so a fresh deploy
+  # does not spend ~20 lookups on each of its first applies; only names added later get checked.
+  if [ ! -f "$state/resolved" ]; then
+    mkdir -p "$state" || return 0
+    for entry in $_DOTS_VALIDATE_NAMES; do
+      rest=${entry#*:}
+      printf '%s %s\n' "${rest%%:*}" "${rest#*:}"
+    done >"$state/resolved"
+    return 0
+  fi
+  resolved_txt=$'\n'$(<"$state/resolved")$'\n'
+  now=$(date +%s)
+  if [ -f "$state/warned" ]; then
+    while IFS= read -r line; do
+      epoch=${line%% *}
+      case "$epoch" in '' | *[!0-9]*) continue ;; esac
+      if [ $((now - epoch)) -lt 604800 ]; then
+        fresh="$fresh$line"$'\n'
+      else
+        stale=1
+      fi
+    done <"$state/warned"
+    [ "$stale" = 1 ] && printf '%s' "$fresh" >"$state/warned"
+  fi
+
+  for entry in $_DOTS_VALIDATE_NAMES; do
+    kind=${entry%%:*}
+    rest=${entry#*:}
+    manager=${rest%%:*}
+    name=${rest#*:}
+    case "$manager" in
+      brew | brew_cask) { _dots_have brew && _dots_have jq; } || continue ;;
+      npm) _dots_have npm || continue ;;
+      # Backend-qualified names (npm:foo, github:a/b) are not in the registry's short names.
+      mise) _dots_have mise || continue; case "$name" in *:*) continue ;; esac ;;
+    esac
+    case "$resolved_txt" in *$'\n'"$manager $name"$'\n'*) continue ;; esac
+    case "$fresh" in
+      *" $manager $name "*)
+        while IFS= read -r line; do
+          rest=${line#* }
+          case "$rest" in "$manager $name "*) echo "${rest#"$manager $name "}" ;; esac
+        done <<<"$fresh"
+        continue
+        ;;
+    esac
+    # Two unknowns in a row mean the network is unhealthy: stop instead of stalling.
+    [ "$streak" -ge 2 ] && continue
+    if [ "$lookups" -ge 20 ]; then
+      skipped=$((skipped + 1))
+      continue
+    fi
+    if [ "$probed" = 0 ]; then
+      probed=1
+      _dots_validate_probe || return 0
+      tmp=$(mktemp -d "${TMPDIR:-/tmp}/dots-validate.XXXXXX") || return 0
+      _DOTS_VAL_OUT=$tmp/out
+      _DOTS_VAL_ERR=$tmp/err
+    fi
+    lookups=$((lookups + 1))
+    w=$(_dots_validate_check "$manager" "$name" "$kind")
+    rc=$?
+    if [ "$rc" = 2 ]; then
+      streak=$((streak + 1))
+      continue
+    fi
+    streak=0
+    mkdir -p "$state"
+    if [ "$rc" = 0 ]; then
+      echo "$manager $name" >>"$state/resolved"
+    else
+      echo "$w"
+      while IFS= read -r line; do
+        echo "$now $manager $name $line" >>"$state/warned"
+      done <<<"$w"
+    fi
+  done
+  [ -n "$tmp" ] && rm -rf "$tmp"
+  [ "$skipped" -gt 0 ] && echo "… $skipped more names not checked yet"
+  return 0
+}

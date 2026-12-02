@@ -58,6 +58,7 @@ fi
 
 {{- if eq .chezmoi.os "darwin" }}
 {{- $brewServices := (include ".chezmoidata/services.yaml" | fromYaml) }}
+# brew present: {{ lookPath "brew" | not | not }}
 
 # Exit silently if MANAGE_BREW_SERVICES is falsey
 if [[ "${MANAGE_BREW_SERVICES}" =~ ^(0|false|False|FALSE|f|F|no|No|NO|n|N|off|Off|OFF)$ ]]; then

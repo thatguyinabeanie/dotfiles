@@ -10,6 +10,7 @@
 # (via hash trigger) — scoped to just that entry so unrelated app edits don't
 # re-trigger this script (it does `defaults write` + `killall SystemUIServer`).
 # Hash: {{ $raycastEntry := dict }}{{ range list .applications.shared .applications.personal .applications.work }}{{ if . }}{{ range . }}{{ if eq .name "raycast" }}{{ $raycastEntry = . }}{{ end }}{{ end }}{{ end }}{{ end }}{{ $raycastEntry | toJson | sha256sum }}
+# installed: {{ stat "/Applications/Raycast.app" | not | not }}
 
 set -euo pipefail
 

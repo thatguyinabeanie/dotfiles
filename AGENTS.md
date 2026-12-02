@@ -8,7 +8,8 @@ Instructions for AI assistants working with this dotfiles repository.
 ## TL;DR
 
 1. **All packages via `.chezmoidata/*.yaml`** — never install manually
-2. **Always dry-run before apply** — `chezmoi apply --dry-run` then `chezmoi apply --force`
+2. **Always dry-run before apply** — `chezmoi apply --dry-run` then `chezmoi apply --force`, then
+   run the `▶ dots-install <groups>` line that apply prints (packages install there, not in apply)
 3. **Never edit `~/.config/` directly** — edit chezmoi source (`dot_config/`) instead
 4. **Use `installer` (array) schema** — `install_via` (string) is legacy
 5. **Uninstall means `install: false`**: keep the entry; never delete it to uninstall, and never
@@ -47,7 +48,9 @@ Configuration is template-driven and reproducible across machines.
 2. **Edit appropriate `.chezmoidata/*.yaml` file**
 3. **Follow established patterns**: `installer`, `name`, `description`, etc.
 4. **Validate with**: `chezmoi apply --dry-run`
-5. **Apply changes**: `chezmoi apply`
+5. **Apply changes**: `chezmoi apply`, then run the `dots-install <groups>` line it prints.
+   Apply only reports missing packages. `dots-install` installs them and may pause once for sudo
+   (casks).
 6. **If it is an AI agent** (coding agent, AI CLI, or similar): link it to the global context
    file, as described in the next section.
 
@@ -92,8 +95,9 @@ If the agent has no global context file but can load one through config (Aider's
 
 ### Package Uninstall Workflow
 
-When I say "uninstall X", set `install: false` on the entry. The next `chezmoi apply` removes
-the package through every manager in the entry's `installer` array.
+When I say "uninstall X", set `install: false` on the entry. The next `dots-install` removes
+the package through every manager in the entry's `installer` array. `chezmoi apply` only reports
+it as pending.
 
 1. **Find every entry**: `grep -rn X .chezmoidata/`. Include `mise_name:`, `mason_name:`, and
    `install_command:` values (go removes the binary named in `install_command`), and check every
@@ -120,7 +124,7 @@ the package through every manager in the entry's `installer` array.
    chezmoi execute-template '{{ template "queries/removed-packages.tmpl" (dict "PackageManager" "brew" "root" .) }}'
    ```
 
-   Then run `chezmoi apply --dry-run`, and ask me before `chezmoi apply --force`, because it
+   Then run `chezmoi apply --dry-run`, and ask me before running `dots-install`, because it
    deletes software.
 6. **Keep the entries** after the removal: other machines need them to remove the package too.
    Delete one only when I ask.
@@ -137,16 +141,12 @@ Semantics:
 - An entry is not removed while another entry keeps the same name active for the same manager
   (this stops apply from uninstalling and reinstalling the same package).
 - A package that is already removed is a silent no-op.
-- A failed removal during `chezmoi apply` is not retried automatically. The removal helper
-  (`uninstall_packages`) returns 0 so it never stops apply, and chezmoi records the script as
-  run. To retry, fix the cause, then run `chezmoi state delete-bucket --bucket=entryState`
-  and apply again. That re-runs every `run_onchange_` script. To re-run one script only, delete
-  its key instead, for example
-  `chezmoi state delete --bucket=entryState --key="$HOME/.chezmoiscripts/mise/140-go-packages.sh"`.
+- A failed removal is not retried on its own. Apply's status line keeps listing the group until
+  the removal succeeds, so fix the cause and run the printed `dots-install <group>` line to retry.
 
 Coverage:
 
-- Removed during `chezmoi apply`: brew, brew_cask, mise, cargo, npm, pip, go, gem, bun.
+- Removed in `dots-install`: brew, brew_cask, mise, cargo, npm, pip, go, gem, bun.
 - Mason removes on the next Neovim launch, when mason-tool-installer loads, and retries on every
   launch until the package is gone. `dot_config/nvim/lua/plugins/dev/mason.lua` also filters
   removed packages out of the lists LazyVim installs from, so they stay removed. For a language
@@ -194,8 +194,10 @@ The `installer` field is an **array** — multiple values mean "install via all 
 
 1. Chezmoi loads all `.chezmoidata/*.yaml` files automatically
 2. Template queries in `.chezmoitemplates/queries/` extract package lists by installer
-3. Installer scripts (`.chezmoiscripts/`) use these queries for `run_onchange` change hashes and
-   removal lists. Only the pip script also uses them for its install list.
+3. `dots-install` (`~/.local/share/dots/dots.sh`, source in `dot_local/share/dots/`) reads the
+   package lists and does the installs and removals, one group per manager: brew, casks, mise,
+   cargo, npm, pip, go, gem, bun. `chezmoi apply` ends by running `dots.sh status`, which prints
+   `▶ dots-install <groups>` for the groups with work to do.
 
 Key query templates:
 
@@ -205,8 +207,8 @@ Key query templates:
 - `queries/removed-packages.tmpl` - Returns the space-separated names of entries marked
   `install: false` for one `PackageManager` (empty when none)
 
-`utilities/uninstall.sh.tmpl` provides `uninstall_packages CHECK_FN REMOVE_FN NAME...`, which the
-installer scripts call with the removal list. It skips packages that are not installed, logs to
+`uninstall_packages CHECK_FN REMOVE_FN NAME...` (defined in `.chezmoitemplates/utilities/uninstall.sh.tmpl`
+and inlined into `common.sh` at render time) is what the group scripts call with the removal list. It skips packages that are not installed, logs to
 `$LOG_FILE`, and never aborts the calling script.
 
 ## Build and Test Commands
@@ -414,6 +416,8 @@ Before marking any task complete, verify:
 - [ ] `chezmoi apply --dry-run` succeeds without errors
 - [ ] `lefthook run pre-commit` passes all checks (if applicable)
 - [ ] Changes validated on actual system (not just dry-run)
+- [ ] After a package change, `chezmoi apply` prints a `▶ dots-install` line, and running it makes
+      the next apply report nothing pending
 - [ ] No duplicate entries in `.chezmoidata/*.yaml` files (an `install: false` tombstone that
       shares a name with an active entry but has a different `installer` is not a duplicate)
 - [ ] Platform-specific code uses appropriate conditionals

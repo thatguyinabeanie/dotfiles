@@ -1,0 +1,187 @@
+# shellcheck shell=bash disable=SC2129,SC2329,SC2034,SC2001,SC2086
+# Homebrew casks (GUI applications). Sourced by dots.sh, never executed.
+{{ template "utilities/env-helpers.sh.tmpl" . }}
+{{- if eq .chezmoi.os "darwin" }}
+
+# _dots_casks_build_brewfile FILE: write the wanted casks into FILE.
+_dots_casks_build_brewfile() {
+    local brewfile="$1"
+    : > "$brewfile"
+
+# Development tools that install via brew_cask
+{{- range .dev_tools }}
+  {{- if and (has "brew_cask" .installer) (ne (toString (get . "install")) "false") }}
+echo "cask \"{{ .name }}\"" >> "$brewfile"
+  {{- end }}
+{{- end }}
+
+# AI agents that install via brew_cask
+{{- range .agents }}
+  {{- if and (has "brew_cask" .installer) (ne (toString (get . "install")) "false") }}
+echo "cask \"{{ .name }}\"" >> "$brewfile"
+  {{- end }}
+{{- end }}
+
+# General applications that install via brew_cask
+{{- if .applications.shared }}
+  {{- range .applications.shared }}
+    {{- if and (has "brew_cask" .installer) (ne (toString (get . "install")) "false") }}
+echo "cask \"{{ .name }}\"" >> "$brewfile"
+    {{- end }}
+  {{- end }}
+{{- end }}
+
+if is_personal_environment; then
+  {{- if .applications.personal }}
+    {{- range .applications.personal }}
+      {{- if and (has "brew_cask" .installer) (ne (toString (get . "install")) "false") }}
+echo "cask \"{{ .name }}\"" >> "$brewfile"
+      {{- end }}
+    {{- end }}
+  {{- end }}
+fi
+
+if is_work_environment; then
+  {{- if .applications.work }}
+    {{- range .applications.work }}
+      {{- if and (has "brew_cask" .installer) (ne (toString (get . "install")) "false") }}
+echo "cask \"{{ .name }}\"" >> "$brewfile"
+      {{- end }}
+    {{- end }}
+  {{- end }}
+fi
+}
+
+# _dots_casks_removed: names flagged "install: false", one per line.
+_dots_casks_removed() {
+    local n
+    for n in {{ template "queries/removed-packages.tmpl" (dict "PackageManager" "brew_cask" "root" .) }}; do
+        printf '%s\n' "$n"
+    done
+}
+
+# _dots_casks_wanted: wanted cask names (tap prefix stripped), one per line.
+_dots_casks_wanted() {
+    local f line
+    f=$(mktemp)
+    _dots_casks_build_brewfile "$f"
+    while IFS= read -r line; do
+        line=${line#cask \"}
+        line=${line%\"}
+        printf '%s\n' "${line##*/}"
+    done < "$f"
+    rm -f "$f"
+}
+
+# Prints "N to install[, M to remove]"; returns 0 when there is work.
+_dots_casks_pending() {
+    if ! _dots_have brew; then
+        echo "brew not installed"
+        return 0
+    fi
+    local installed missing removable n
+    # One brew call; both checks read this list.
+    installed=$(brew list --cask -1 2>/dev/null)
+    # shellcheck disable=SC2046
+    missing=$(_dots_missing $(_dots_casks_wanted) -- $installed | grep -c . || true)
+    removable=0
+    for n in $(_dots_casks_removed); do
+        case "
+$installed
+" in
+            *"
+$n
+"*) removable=$((removable + 1)) ;;
+        esac
+    done
+    [ "$missing" -eq 0 ] && [ "$removable" -eq 0 ] && return 1
+    if [ "$removable" -gt 0 ]; then
+        echo "$missing to install, $removable to remove"
+    else
+        echo "$missing to install"
+    fi
+    return 0
+}
+
+_dots_casks_install() {
+    log_section "📦 Homebrew Casks (GUI Applications)"
+    if ! _dots_have brew; then
+        log_error "brew not installed. Run: dots-install brew"
+        return 1
+    fi
+
+    # Remove packages flagged "install: false"
+    # Exact match against the listing: `brew list --cask NAME` follows renames, so a
+    # tombstone that is an alias (cursor -> grok-build-app) would uninstall the active app.
+    _dots_casks_is_installed() {
+        local listing
+        listing=$(brew list --cask -1 2>/dev/null) || return 1
+        [[ $'\n'"$listing"$'\n' == *$'\n'"$1"$'\n'* ]]
+    }
+    _dots_casks_remove() { brew uninstall --cask "$1"; }
+    local REMOVE_PACKAGES=()
+    local n
+    for n in $(_dots_casks_removed); do REMOVE_PACKAGES+=("$n"); done
+    if [[ ${#REMOVE_PACKAGES[@]} -gt 0 ]]; then
+        uninstall_packages _dots_casks_is_installed _dots_casks_remove "${REMOVE_PACKAGES[@]}"
+        DOTS_CHANGED=1
+    fi
+
+    local brewfile
+    brewfile=$(mktemp)
+    _dots_casks_build_brewfile "$brewfile"
+
+    local total
+    total=$(grep -c "^cask" "$brewfile" 2>/dev/null || echo "0")
+
+    # Pre-check: identify missing casks
+    local MISSING_CASKS=() check_output line cask_name
+    check_output=$(brew bundle check --verbose --no-upgrade --file="$brewfile" 2>&1 || true)
+    while IFS= read -r line; do
+        # ponytail: brew's "bundle check --verbose" wording has changed across
+        # versions ("Cask X needs to be installed or updated" vs. older "'X' is
+        # not installed"); match both so a future wording change doesn't silently
+        # make this pre-check a no-op again.
+        if [[ "$line" == *"needs to be installed"* ]]; then
+            cask_name=$(echo "$line" | sed -E 's/.*Cask ([^ ]+) needs to be installed.*/\1/')
+        elif [[ "$line" == *"is not installed"* ]]; then
+            cask_name=$(echo "$line" | sed "s/.*'\([^']*\)'.*/\1/")
+        else
+            cask_name=""
+        fi
+        [[ -n "$cask_name" ]] && MISSING_CASKS+=("$cask_name")
+    done <<< "$check_output"
+
+    local rc=0
+    if [[ ${#MISSING_CASKS[@]} -eq 0 ]]; then
+        log_summary "✓ All $total casks up to date"
+    else
+        local install_exit=0 cask
+        brew bundle install --quiet --no-upgrade --file="$brewfile" >> "$LOG_FILE" 2>&1 || install_exit=$?
+
+        for cask in "${MISSING_CASKS[@]}"; do
+            if brew list --cask "$cask" >/dev/null 2>&1; then
+                log_install_result "ok" "$cask"
+                DOTS_CHANGED=1
+            else
+                log_install_result "fail" "$cask"
+                rc=1
+            fi
+        done
+
+        if [[ $install_exit -ne 0 ]]; then
+            log_error "Some casks failed to install. See $LOG_FILE for details."
+            rc=1
+        fi
+    fi
+    rm -f "$brewfile"
+    return "$rc"
+}
+
+# Cask installers may ask for sudo, so the CLI always asks up front.
+_dots_casks_needs_sudo() { return 0; }
+{{- else }}
+_dots_casks_pending() { return 1; }
+_dots_casks_install() { return 0; }
+_dots_casks_needs_sudo() { return 1; }
+{{- end }}

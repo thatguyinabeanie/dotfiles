@@ -1,0 +1,110 @@
+# shellcheck shell=bash disable=SC2034
+# bun group: global Bun packages.
+
+_DOTS_BUN_PACKAGES=(
+{{- range .agents }}
+{{- if and (has "bun" .installer) (ne (toString (get . "install")) "false") }}
+"{{ .name }}"
+{{- end }}
+{{- end }}
+{{- range .language_servers }}
+{{- if and (has "bun" .installer) (ne (toString (get . "install")) "false") }}
+"{{ .name }}"
+{{- end }}
+{{- end }}
+{{- range .formatters }}
+{{- if and (has "bun" .installer) (ne (toString (get . "install")) "false") }}
+"{{ .name }}"
+{{- end }}
+{{- end }}
+{{- range .linters }}
+{{- if and (has "bun" .installer) (ne (toString (get . "install")) "false") }}
+"{{ .name }}"
+{{- end }}
+{{- end }}
+)
+
+_DOTS_BUN_REMOVE=({{ template "queries/removed-packages.tmpl" (dict "PackageManager" "bun" "root" .) }})
+
+_dots_bun_is_installed() { grep -qF -- " $1@" <<< "$(bun pm ls -g 2>/dev/null)"; }
+_dots_bun_remove() { bun remove -g "$1"; }
+
+# _dots_bun_list: print installed global package names, one per line.
+# Tree lines look like "├── name@1.2.3" or "└── @scope/name@1.2.3".
+_dots_bun_list() {
+  bun pm ls -g 2>/dev/null \
+    | grep -E '^(├|└)──' \
+    | sed -E 's/^[^A-Za-z0-9@]*//; s/@[^@]*$//'
+}
+
+# _dots_bun_plan: one listing call, then "install SPEC" / "remove NAME" lines.
+_dots_bun_plan() {
+  local pkg line have=()
+  while IFS= read -r line; do
+    have+=("$line")
+  done < <(_dots_bun_list)
+  for pkg in ${_DOTS_BUN_PACKAGES[@]+"${_DOTS_BUN_PACKAGES[@]}"}; do
+    if [ -n "$(_dots_missing "$pkg" -- ${have[@]+"${have[@]}"})" ]; then
+      printf 'install %s\n' "$pkg"
+    fi
+  done
+  for pkg in ${_DOTS_BUN_REMOVE[@]+"${_DOTS_BUN_REMOVE[@]}"}; do
+    if [ -z "$(_dots_missing "$pkg" -- ${have[@]+"${have[@]}"})" ]; then
+      printf 'remove %s\n' "$pkg"
+    fi
+  done
+  return 0
+}
+
+_dots_bun_pending() {
+  local plan ins rem parts=""
+  [ ${#_DOTS_BUN_PACKAGES[@]} -gt 0 ] || [ ${#_DOTS_BUN_REMOVE[@]} -gt 0 ] || return 1
+  if ! _dots_have bun; then
+    echo "bun not installed (run after mise)"
+    return 0
+  fi
+  plan=$(_dots_bun_plan)
+  ins=$(printf '%s\n' "$plan" | grep -c '^install ')
+  rem=$(printf '%s\n' "$plan" | grep -c '^remove ')
+  [ "$ins" -gt 0 ] && parts="$ins to install"
+  [ "$rem" -gt 0 ] && parts="${parts:+$parts, }$rem to remove"
+  [ -z "$parts" ] && return 1
+  echo "$parts"
+}
+
+_dots_bun_install() {
+  local pkg line failed=0 missing=()
+
+  if ! _dots_have bun; then
+    echo "bun not installed (run after mise)"
+    return 1
+  fi
+
+  log_section "🍞 Bun Packages"
+
+  if [[ ${#_DOTS_BUN_REMOVE[@]} -gt 0 ]]; then
+    uninstall_packages _dots_bun_is_installed _dots_bun_remove "${_DOTS_BUN_REMOVE[@]}"
+  fi
+
+  while IFS= read -r line; do
+    [ -n "$line" ] && missing+=("$line")
+  done < <(_dots_bun_plan | sed -n 's/^install //p')
+
+  if [[ ${#missing[@]} -eq 0 ]]; then
+    log_summary "✓ All ${#_DOTS_BUN_PACKAGES[@]} bun packages up to date"
+    return 0
+  fi
+
+  for pkg in "${missing[@]}"; do
+    if bun install -g "$pkg" >> "$LOG_FILE" 2>&1; then
+      log_install_result "ok" "$pkg"
+      DOTS_CHANGED=1
+    else
+      log_install_result "fail" "$pkg"
+      failed=1
+    fi
+  done
+  return "$failed"
+}
+
+_dots_bun_needs_sudo() { return 1; }

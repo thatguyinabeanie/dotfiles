@@ -141,7 +141,7 @@ dev_tools:
     installer: [brew]
   - name: make
     installer: [brew]
-  - name: pkg-config
+  - name: pkgconf  # Homebrew renamed pkg-config; brew list only shows pkgconf
     installer: [brew]
     description: "Required for building PostgreSQL and other packages"
   - name: lua

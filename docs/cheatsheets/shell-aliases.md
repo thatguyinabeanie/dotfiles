@@ -220,6 +220,7 @@
 | `czu` | `chezmoi update` |
 | `czs` | `chezmoi status` |
 | `czdr` | `chezmoi apply --dry-run` |
+| `dots-install` | Install the packages apply says are missing (function, not an alias) |
 
 ## 🎛️ Mise
 

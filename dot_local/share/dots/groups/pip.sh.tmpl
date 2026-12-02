@@ -1,0 +1,94 @@
+# shellcheck shell=bash disable=SC2034
+# pip group: global Python packages.
+
+_DOTS_PIP_PACKAGES=({{ template "queries/packages.tmpl" (dict "PackageManager" "pip" "root" .) }})
+
+_DOTS_PIP_REMOVE=({{ template "queries/removed-packages.tmpl" (dict "PackageManager" "pip" "root" .) }})
+
+_dots_pip_is_installed() { pip show "$1"; }
+_dots_pip_remove() { pip uninstall -y "$1"; }
+
+# _dots_pip_norm NAME: pip treats case and _ vs - as the same name.
+_dots_pip_norm() { printf '%s\n' "$1" | tr 'A-Z_' 'a-z-'; }
+
+# _dots_pip_missing: print each configured package that pip does not list, one per line.
+# _dots_pip_plan: one listing call, then "install SPEC" / "remove NAME" lines.
+_dots_pip_plan() {
+  local pkg line have=()
+  # One pipeline for the whole listing: a process per package made every apply slow.
+  while IFS= read -r line; do
+    have+=("$line")
+  done < <(pip list --disable-pip-version-check --format=freeze 2>/dev/null | sed 's/==.*//' | tr 'A-Z_' 'a-z-')
+  for pkg in ${_DOTS_PIP_PACKAGES[@]+"${_DOTS_PIP_PACKAGES[@]}"}; do
+    if [ -n "$(_dots_missing "$(_dots_pip_norm "$pkg")" -- ${have[@]+"${have[@]}"})" ]; then
+      printf 'install %s\n' "$pkg"
+    fi
+  done
+  for pkg in ${_DOTS_PIP_REMOVE[@]+"${_DOTS_PIP_REMOVE[@]}"}; do
+    if [ -z "$(_dots_missing "$(_dots_pip_norm "$pkg")" -- ${have[@]+"${have[@]}"})" ]; then
+      printf 'remove %s\n' "$pkg"
+    fi
+  done
+  return 0
+}
+
+_dots_pip_pending() {
+  local plan ins rem parts=""
+  [ ${#_DOTS_PIP_PACKAGES[@]} -gt 0 ] || [ ${#_DOTS_PIP_REMOVE[@]} -gt 0 ] || return 1
+  if ! mise which python >/dev/null 2>&1; then
+    echo "python not installed (run after mise)"
+    return 0
+  fi
+  plan=$(_dots_pip_plan)
+  ins=$(printf '%s\n' "$plan" | grep -c '^install ')
+  rem=$(printf '%s\n' "$plan" | grep -c '^remove ')
+  [ "$ins" -gt 0 ] && parts="$ins to install"
+  [ "$rem" -gt 0 ] && parts="${parts:+$parts, }$rem to remove"
+  [ -z "$parts" ] && return 1
+  echo "$parts"
+}
+
+_dots_pip_install() {
+  local pkg line failed=0 missing=()
+
+  if ! mise which python >/dev/null 2>&1; then
+    echo "python not installed (run after mise)"
+    return 1
+  fi
+
+  log_section "🐍 Python pip Packages"
+
+  if [[ ${#_DOTS_PIP_REMOVE[@]} -gt 0 ]]; then
+    uninstall_packages _dots_pip_is_installed _dots_pip_remove "${_DOTS_PIP_REMOVE[@]}"
+  fi
+
+  while IFS= read -r line; do
+    [ -n "$line" ] && missing+=("$line")
+  done < <(_dots_pip_plan | sed -n 's/^install //p')
+
+  if [[ ${#missing[@]} -eq 0 ]]; then
+    log_summary "✓ All ${#_DOTS_PIP_PACKAGES[@]} pip packages up to date"
+    return 0
+  fi
+
+  if pip install "${missing[@]}" >> "$LOG_FILE" 2>&1; then
+    for pkg in "${missing[@]}"; do
+      log_install_result "ok" "$pkg"
+    done
+    DOTS_CHANGED=1
+  else
+    for pkg in "${missing[@]}"; do
+      if pip show "$pkg" >/dev/null 2>&1; then
+        log_install_result "ok" "$pkg"
+        DOTS_CHANGED=1
+      else
+        log_install_result "fail" "$pkg"
+        failed=1
+      fi
+    done
+    log_error "Some pip packages failed. See $LOG_FILE for details."
+  fi
+  return "$failed"
+}
+
+_dots_pip_needs_sudo() { return 1; }

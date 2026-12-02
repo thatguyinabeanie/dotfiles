@@ -1,0 +1,39 @@
+# shellcheck shell=bash disable=SC2034
+# Shared helpers for dots.sh and the group files. Sourced, never executed.
+# Must stay bash 3.2 compatible (macOS /bin/bash).
+
+# Fixed run order. Status output and `dots.sh install` both follow it.
+DOTS_GROUPS=(brew casks mise cargo npm pip go gem bun)
+
+# Logging (log_section, log_install_result, log_error, log_summary, LOG_FILE) and
+# uninstall_packages. Sourcing prints nothing and does not enable set -e; it only
+# creates ~/.local/log and the log file.
+{{ template "utilities/logging.sh.tmpl" }}
+{{ template "utilities/uninstall.sh.tmpl" }}
+
+# _dots_have CMD: true when CMD is on PATH.
+_dots_have() {
+  command -v "$1" >/dev/null 2>&1
+}
+
+# _dots_missing WANTED... -- INSTALLED...
+# Prints each wanted name that is not in the installed list, one per line.
+_dots_missing() {
+  local wanted=() w i found
+  while [ $# -gt 0 ] && [ "$1" != "--" ]; do
+    wanted+=("$1")
+    shift
+  done
+  [ "${1:-}" = "--" ] && shift
+  for w in ${wanted[@]+"${wanted[@]}"}; do
+    found=0
+    for i in "$@"; do
+      if [ "$i" = "$w" ]; then
+        found=1
+        break
+      fi
+    done
+    [ "$found" -eq 0 ] && printf '%s\n' "$w"
+  done
+  return 0
+}
