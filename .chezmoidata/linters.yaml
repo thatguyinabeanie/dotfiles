@@ -23,20 +23,12 @@ linters:
     languages: [markdown, text]
     installer: [brew, mason]
 
-  - name: marksman
-    languages: [markdown]
-    installer: [brew, mason]
-
   - name: markdown-link-check
     languages: [markdown]
     installer: [npm]
 
   # Go
   - name: golangci-lint
-    languages: [go]
-    installer: [mise, mason]
-
-  - name: golangci-lint-langserver
     languages: [go]
     installer: [mise, mason]
 

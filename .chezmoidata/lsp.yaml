@@ -61,7 +61,7 @@ language_servers:
   - name: marksman
     lspconfig_name: marksman
     languages: [markdown]
-    installer: [mise, mason]
+    installer: [brew, mise, mason]
 
   - name: markdown-oxide
     lspconfig_name: markdown_oxide
