@@ -1,0 +1,104 @@
+// Zed settings. Symlinked into ~/.config/zed by chezmoi, so UI edits land in git.
+// Theme and font are literal because a symlinked file can't be a template.
+// Docs: https://zed.dev/docs/configuring-zed
+{
+  "agent_servers": {
+    "claude-acp": {
+      "type": "registry"
+    }
+  },
+  "project_panel": {
+    "dock": "left"
+  },
+  "outline_panel": {
+    "dock": "left"
+  },
+  "collaboration_panel": {
+    "dock": "left"
+  },
+  "agent": {
+    "dock": "right",
+    "favorite_models": [],
+    "model_parameters": []
+  },
+  "git_panel": {
+    "dock": "left"
+  },
+  "ui_font_size": 16,
+  "buffer_font_size": 15,
+  "buffer_font_family": "Dank Mono",
+  "theme": {
+    "mode": "system",
+    "light": "Catppuccin Latte",
+    "dark": "Catppuccin Mocha"
+  },
+  "vim_mode": true,
+  "relative_line_numbers": "enabled",
+  "inlay_hints": {
+    "enabled": true
+  },
+  "telemetry": {
+    "diagnostics": false,
+    "metrics": false
+  },
+  "auto_install_extensions": {
+    "ruby": true,
+    "haml": true,
+    "dockerfile": true,
+    "docker-compose": true,
+    "scss": true,
+    "biome": true,
+    "toml": true,
+    "catppuccin": true
+  },
+  "terminal": {
+    "font_family": "Dank Mono",
+    "shell": {
+      "program": "zsh"
+    }
+  },
+  "languages": {
+    "Ruby": {
+      // Format on demand (space c f). RuboCop diagnostics stay on.
+      "format_on_save": "off",
+      // "..." keeps the remaining default servers after the ones listed.
+      "language_servers": ["ruby-lsp", "rubocop", "!solargraph", "..."]
+    },
+    "TypeScript": {
+      // Zed defaults format_on_save to off, so JS/TS need it set for ESLint fix + Prettier on save.
+      "format_on_save": "on",
+      "code_actions_on_format": { "source.fixAll.eslint": true }
+    },
+    "TSX": {
+      // Zed defaults format_on_save to off, so JS/TS need it set for ESLint fix + Prettier on save.
+      "format_on_save": "on",
+      "code_actions_on_format": { "source.fixAll.eslint": true }
+    },
+    "JavaScript": {
+      // Zed defaults format_on_save to off, so JS/TS need it set for ESLint fix + Prettier on save.
+      "format_on_save": "on",
+      "code_actions_on_format": { "source.fixAll.eslint": true }
+    }
+  },
+  "lsp": {
+    "ruby-lsp": {
+      "initialization_options": {
+        "enabledFeatures": {
+          // RuboCop owns diagnostics.
+          "diagnostics": false
+        }
+      }
+    },
+    "eslint": {
+      "settings": {
+        "workingDirectory": { "mode": "auto" }
+      }
+    },
+    "biome": {
+      "settings": {
+        // Run Biome only in projects that have a biome.json (default is false per the Biome docs).
+        "require_config_file": true
+      }
+    }
+  }
+}

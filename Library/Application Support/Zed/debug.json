@@ -1,0 +1,31 @@
+// Zed global debug scenarios (https://zed.dev/docs/debugger). Managed by chezmoi as a plain file.
+// Fields follow https://zed.dev/docs/languages/ruby and https://zed.dev/docs/languages/javascript.
+// Ruby attach is left out: Zed documents attach as Node-only. See AGENTS.md.
+[
+  {
+    "label": "Ruby: current file (rdbg)",
+    "adapter": "rdbg",
+    "request": "launch",
+    "script": "$ZED_FILE",
+    "cwd": "$ZED_WORKTREE_ROOT"
+  },
+  {
+    "label": "Node: current file",
+    "adapter": "JavaScript",
+    "type": "node",
+    "request": "launch",
+    "program": "$ZED_FILE",
+    "cwd": "$ZED_WORKTREE_ROOT",
+    "console": "integratedTerminal",
+    "skipFiles": ["<node_internals>/**"]
+  },
+  {
+    // Unverified: the docs show Chrome only with "file". "url" is a vscode-js-debug option.
+    "label": "Chrome: localhost:3000 (unverified)",
+    "adapter": "JavaScript",
+    "type": "chrome",
+    "request": "launch",
+    "url": "http://localhost:3000",
+    "webRoot": "$ZED_WORKTREE_ROOT"
+  }
+]

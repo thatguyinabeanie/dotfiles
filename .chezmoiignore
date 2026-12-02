@@ -23,6 +23,8 @@ Pictures
 .config/tmux/CLAUDE.md
 .config/wezterm/AGENTS.md
 .config/wezterm/CLAUDE.md
+.config/zed/AGENTS.md
+.config/zed/CLAUDE.md
 .config/zellij/AGENTS.md
 .config/zellij/CLAUDE.md
 opencode.jsonc

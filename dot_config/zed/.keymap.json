@@ -1,0 +1,31 @@
+// Zed keymap. Symlinked into ~/.config/zed by chezmoi.
+// LazyVim-style space-leader keys, active in vim normal mode outside menus.
+[
+  {
+    "context": "VimControl && vim_mode == normal && !menu",
+    "bindings": {
+      "space f f": "file_finder::Toggle",
+      "space /": "pane::DeploySearch",
+      "space e": "project_panel::ToggleFocus",
+      "space a a": "agent::ToggleFocus",
+      "space c f": "editor::Format",
+      "space c a": "editor::ToggleCodeActions",
+      "space t t": "editor::SpawnNearestTask",
+      // Opens the task picker (host RSpec, Jest, Rails console, and the rest).
+      "space t f": "task::Spawn",
+      "space d b": "editor::ToggleBreakpoint",
+      "space d c": "debugger::Start"
+    }
+  },
+  {
+    // Normal mode only, so insert-mode ctrl-h stays Backspace. "Editor" plus VimControl
+    // is more specific than the default ctrl-h/k/l editor bindings and vim's ctrl-j.
+    "context": "Editor && VimControl && vim_mode == normal && !menu",
+    "bindings": {
+      "ctrl-h": "workspace::ActivatePaneLeft",
+      "ctrl-j": "workspace::ActivatePaneDown",
+      "ctrl-k": "workspace::ActivatePaneUp",
+      "ctrl-l": "workspace::ActivatePaneRight"
+    }
+  }
+]

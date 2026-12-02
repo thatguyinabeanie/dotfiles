@@ -1,0 +1,90 @@
+// Zed global tasks (https://zed.dev/docs/tasks). Managed by chezmoi as a plain file.
+// Docker tasks use the compose service "console". Zed's documented default syntax is
+// ${VAR:default}, which applies to Zed task variables, so the service name is literal here.
+// To target another service, edit the word "console" in the Docker tasks.
+// docker compose exec/attach allocate a TTY by default, so do not add -T: pry needs it.
+[
+  {
+    "label": "RSpec (host): $ZED_RELATIVE_FILE:$ZED_ROW",
+    "command": "bundle exec rspec $ZED_RELATIVE_FILE:$ZED_ROW",
+    "use_new_terminal": false,
+    "allow_concurrent_runs": false,
+    "reveal": "always",
+    "hide": "never"
+  },
+  {
+    // /src in the container is the repo root, so the relative path maps directly.
+    "label": "RSpec (Docker): $ZED_RELATIVE_FILE:$ZED_ROW",
+    "command": "docker compose exec console bundle exec rspec $ZED_RELATIVE_FILE:$ZED_ROW",
+    "tags": ["ruby-test"],
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false,
+    "reveal": "always",
+    "hide": "never"
+  },
+  {
+    "label": "Rails console (Docker)",
+    "command": "docker compose exec console bin/rails console",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false,
+    "reveal": "always",
+    "hide": "never"
+  },
+  {
+    // Attach to the running container's main process, to catch binding.pry hits from server requests.
+    // --sig-proxy=false makes ctrl-c detach instead of stopping the container's process.
+    // Sending input to pry also needs stdin_open and tty on the console service (console repo).
+    "label": "Attach to console container",
+    "command": "docker compose attach --sig-proxy=false console",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false,
+    "reveal": "always",
+    "hide": "never"
+  },
+  {
+    "label": "RuboCop autocorrect file (Docker): $ZED_RELATIVE_FILE",
+    "command": "docker compose exec console bundle exec rubocop -a $ZED_RELATIVE_FILE",
+    "use_new_terminal": false,
+    "reveal": "no_focus",
+    "hide": "never"
+  },
+  {
+    "label": "RuboCop autocorrect file (host): $ZED_RELATIVE_FILE",
+    "command": "bundle exec rubocop -a $ZED_RELATIVE_FILE",
+    "use_new_terminal": false,
+    "reveal": "no_focus",
+    "hide": "never"
+  },
+  {
+    // Unverified: that $ZED_SYMBOL matches the test name Jest's -t expects.
+    "label": "Jest: $ZED_RELATIVE_FILE ($ZED_SYMBOL)",
+    "command": "npx jest $ZED_RELATIVE_FILE -t \"$ZED_SYMBOL\"",
+    "use_new_terminal": false,
+    "reveal": "always",
+    "hide": "never"
+  },
+  {
+    // Unverified, same caveat as Jest.
+    "label": "Vitest: $ZED_RELATIVE_FILE ($ZED_SYMBOL)",
+    "command": "npx vitest run $ZED_RELATIVE_FILE -t \"$ZED_SYMBOL\"",
+    "use_new_terminal": false,
+    "reveal": "always",
+    "hide": "never"
+  },
+  {
+    "label": "Docker Compose up",
+    "command": "docker compose up",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false,
+    "reveal": "always",
+    "hide": "never"
+  },
+  {
+    "label": "Docker Compose logs (follow)",
+    "command": "docker compose logs -f --tail=200",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": false,
+    "reveal": "always",
+    "hide": "never"
+  }
+]
