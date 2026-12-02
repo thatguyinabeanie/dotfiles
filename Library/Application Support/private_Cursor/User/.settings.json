@@ -1,0 +1,147 @@
+{
+  "window.commandCenter": true,
+  "window.autoDetectColorScheme": true,
+  "workbench.colorTheme": "Catppuccin Mocha",
+  "workbench.preferredLightColorTheme": "Catppuccin Latte",
+  "workbench.preferredDarkColorTheme": "Catppuccin Mocha",
+  "workbench.iconTheme": "catppuccin-latte",
+  "workbench.editor.editorActionsLocation": "titleBar",
+  "workbench.tree.indent": 20,
+  "update.releaseTrack": "stable",
+
+  "editor.fontSize": 16,
+  "editor.fontFamily": "Dank Mono, DankMono Nerd Font, DankMono Nerd Font Mono",
+  "editor.codeLensFontFamily": "Dank Mono, DankMono Nerd Font, DankMono Nerd Font Mono",
+  "editor.fontLigatures": true,
+  "editor.tabSize": 2,
+  "editor.renderWhitespace": "all",
+  "editor.guides.bracketPairs": "active",
+  "editor.bracketPairColorization.independentColorPoolPerBracketType": true,
+  "editor.foldingImportsByDefault": true,
+  "editor.unfoldOnClickAfterEndOfLine": true,
+  "editor.codeActions.triggerOnFocusChange": true,
+  "editor.experimentalEditContextEnabled": true,
+  "notebook.showFoldingControls": "always",
+  "explorer.confirmDragAndDrop": false,
+  "diffEditor.ignoreTrimWhitespace": false,
+  "files.exclude": {
+    "**/.node_modules": true
+  },
+  "files.associations": {
+    "*.toml.tmpl": "toml"
+  },
+
+  "terminal.external.osxExec": "ghostty",
+  "terminal.external.linuxExec": "ghostty",
+  "terminal.integrated.defaultProfile.osx": "zsh",
+  "terminal.integrated.fontFamily": "DankMono Nerd Font Mono",
+  "terminal.integrated.fontLigatures": true,
+  "terminal.integrated.fontLigatures.enabled": true,
+  "terminal.integrated.scrollback": 10000,
+  "terminal.integrated.stickyScroll.enabled": true,
+  "terminal.integrated.copyOnSelection": true,
+  "terminal.integrated.cursorBlinking": true,
+  "terminal.integrated.allowMnemonics": true,
+  "terminal.integrated.suggest.enabled": true,
+  "terminal.integrated.enableImages": true,
+
+  "git.autofetch": false,
+  "git.enableSmartCommit": true,
+  "git.confirmSync": false,
+  "github.copilot.enable": {
+    "*": false
+  },
+
+  "cursor.composer.shouldChimeAfterChatFinishes": true,
+  "cursor.composer.shouldAllowCustomModes": true,
+  "cursor.composer.cmdPFilePicker2": true,
+  "cursor.composer.collapsePaneInputBoxPills": true,
+  "cursor.composer.shouldQueueWhenGenerating": true,
+  "cursor.composer.shouldShowMarkdownHoverParticipantActions2": true,
+  "cursor.cpp.disabledLanguages": ["plaintext", "scminput"],
+  "cursor.cpp.enablePartialAccepts": true,
+  "cursor.general.gitGraphIndexing": "enabled",
+  "cursor.preferNotificationsSameAsChat": true,
+  "cursor.terminal.usePreviewBox": true,
+  "cursor.enable_agent_window_setting": true,
+  "cursor.diffs.useCharacterLevelDiffs": true,
+
+  "claudeCode.initialPermissionMode": "plan",
+  "claudeCode.preferredLocation": "panel",
+  "claudeCode.useTerminal": true,
+  "claudeCode.disableLoginPrompt": true,
+  "claudeCode.hideOnboarding": true,
+
+  "mcp": {
+    "servers": {
+      "civis-staging": {
+        "url": "https://mcp-staging.civisanalytics.com"
+      }
+    }
+  },
+
+  "json.schemaDownload.enable": true,
+  "markdown-preview-github-styles.colorTheme": "system",
+  "docker.extension.enableComposeLanguageServer": false,
+  "vitest.shellType": "terminal",
+  "javascript.updateImportsOnFileMove.enabled": "always",
+  "typescript.updateImportsOnFileMove.enabled": "always",
+  "redhat.telemetry.enabled": false,
+
+  "editor.codeActionsOnSave": {
+    "source.fixAll.eslint": "explicit"
+  },
+  "jest.runMode": "on-demand",
+  "prettier.requireConfig": true,
+  "rdbg.useBundler": false,
+
+  "[json]": { "editor.defaultFormatter": "vscode.json-language-features" },
+  "[jsonc]": { "editor.defaultFormatter": "vscode.json-language-features" },
+  "[markdown]": { "editor.defaultFormatter": "DavidAnson.vscode-markdownlint" },
+  "[dockercompose]": {
+    "editor.insertSpaces": true,
+    "editor.tabSize": 2,
+    "editor.autoIndent": "advanced",
+    "editor.defaultFormatter": "redhat.vscode-yaml"
+  },
+  "[github-actions-workflow]": { "editor.defaultFormatter": "redhat.vscode-yaml" },
+  "[ruby]": {
+    "editor.formatOnSave": false,
+    "editor.defaultFormatter": "Shopify.ruby-lsp"
+  },
+  "[javascript]": { "editor.defaultFormatter": "esbenp.prettier-vscode", "editor.formatOnSave": true },
+  "[javascriptreact]": { "editor.defaultFormatter": "esbenp.prettier-vscode", "editor.formatOnSave": true },
+  "[typescript]": { "editor.defaultFormatter": "esbenp.prettier-vscode", "editor.formatOnSave": true },
+  "[typescriptreact]": { "editor.defaultFormatter": "esbenp.prettier-vscode", "editor.formatOnSave": true },
+  "[scss]": { "editor.defaultFormatter": "esbenp.prettier-vscode", "editor.formatOnSave": true },
+
+  "launch": {
+    "version": "0.2.0",
+    "configurations": [
+      {
+        "type": "rdbg",
+        "name": "Attach rdbg (console in Docker)",
+        "request": "attach",
+        "debugPort": "localhost:12345",
+        "localfsMap": "/src:${workspaceFolder}"
+      },
+      {
+        "type": "node",
+        "name": "Debug Jest (current file)",
+        "request": "launch",
+        "program": "${workspaceFolder}/node_modules/.bin/jest",
+        "args": ["--runInBand", "${relativeFile}"],
+        "console": "integratedTerminal",
+        "internalConsoleOptions": "neverOpen"
+      },
+      {
+        "type": "chrome",
+        "name": "Attach Chrome (port 9222)",
+        "request": "attach",
+        "port": 9222,
+        "webRoot": "${workspaceFolder}"
+      }
+    ],
+    "compounds": []
+  }
+}

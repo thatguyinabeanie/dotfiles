@@ -1,0 +1,67 @@
+#!/bin/bash
+
+# Grok Build (VS Code fork) extension installation, via its `cursor` CLI
+# run_onchange: {{ template "queries/packages.tmpl" (dict "PackageManager" "grok_build" "root" .) }}
+
+{{- if eq .chezmoi.os "darwin" }}
+
+{{ template "utilities/logging.sh.tmpl" }}
+{{ template "utilities/uninstall.sh.tmpl" }}
+
+set -euo pipefail
+
+# A missing CLI is not an apply failure: the app may not be installed yet
+if ! command -v cursor >/dev/null 2>&1; then
+    echo "⏭️  cursor CLI not found, skipping Grok Build extensions"
+    exit 0
+fi
+
+log_section "🧩 Grok Build Extensions"
+
+# --list-extensions prints lowercase IDs, but IDs are case-insensitive, so compare with -i.
+# Capture first: grep -q closing the pipe early would trip pipefail.
+_grok_is_installed() {
+    local installed
+    installed="$(cursor --list-extensions 2>/dev/null)"
+    grep -qixF -- "$1" <<< "$installed"
+}
+_grok_remove() { cursor --uninstall-extension "$1"; }
+
+# Remove extensions flagged "install: false"
+REMOVE_EXTENSIONS=({{ template "queries/removed-packages.tmpl" (dict "PackageManager" "grok_build" "root" .) }})
+if [[ ${#REMOVE_EXTENSIONS[@]} -gt 0 ]]; then
+    uninstall_packages _grok_is_installed _grok_remove "${REMOVE_EXTENSIONS[@]}"
+fi
+
+EXTENSIONS=()
+{{- range .editor_extensions }}
+{{- if and (has "grok_build" .installer) (ne (toString (get . "install")) "false") }}
+EXTENSIONS+=("{{ .name }}")
+{{- end }}
+{{- end }}
+
+if [[ ${#EXTENSIONS[@]} -eq 0 ]]; then
+    log_summary "✓ No Grok Build extensions configured"
+    exit 0
+fi
+
+MISSING=()
+for ext in "${EXTENSIONS[@]}"; do
+    _grok_is_installed "$ext" || MISSING+=("$ext")
+done
+
+if [[ ${#MISSING[@]} -eq 0 ]]; then
+    log_summary "✓ All ${#EXTENSIONS[@]} Grok Build extensions up to date"
+    exit 0
+fi
+
+# A failed install (for example an ID missing from the gallery) is logged, not fatal
+for ext in "${MISSING[@]}"; do
+    if cursor --install-extension "$ext" >> "$LOG_FILE" 2>&1 </dev/null; then
+        log_install_result "ok" "$ext"
+    else
+        log_install_result "fail" "$ext"
+    fi
+done
+
+{{- end }}

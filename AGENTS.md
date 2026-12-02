@@ -146,7 +146,8 @@ Semantics:
 
 Coverage:
 
-- Removed in `dots-install`: brew, brew_cask, mise, cargo, npm, pip, go, gem, bun.
+- Removed during `chezmoi apply`: grok_build. Removed in `dots-install`: brew, brew_cask, mise,
+  cargo, npm, pip, go, gem, bun.
 - Mason removes on the next Neovim launch, when mason-tool-installer loads, and retries on every
   launch until the package is gone. `dot_config/nvim/lua/plugins/dev/mason.lua` also filters
   removed packages out of the lists LazyVim installs from, so they stay removed. For a language
@@ -158,8 +159,9 @@ Coverage:
   filtered; no `.chezmoidata` entry uses one today.
 
 Package data lives in `.chezmoidata/` (`tools.yaml`, `formatters.yaml`, `linters.yaml`, `lsp.yaml`,
-`applications.yaml`, `taps.yaml`, `services.yaml`), shell aliases in `aliases-*.yaml`, and shared,
-personal, and work settings in `shared.yaml`, `personal.yaml`, and `work.yaml`.
+`applications.yaml`, `taps.yaml`, `services.yaml`, `editor-extensions.yaml`), shell aliases in
+`aliases-*.yaml`, and shared, personal, and work settings in `shared.yaml`, `personal.yaml`, and
+`work.yaml`.
 
 ### Schema Patterns
 
@@ -183,6 +185,7 @@ The `installer` field is an **array** — multiple values mean "install via all 
 - `[brew_cask]` — macOS GUI applications
 - `[mason]` — Neovim Mason (LSP servers, formatters, linters)
 - `[npm]` or `[bun]` — Node.js packages
+- `[grok_build]` — Grok Build (VS Code fork) extensions, installed with its `cursor` CLI
 - `[pip]` — Python packages
 - `[cargo]` — Rust packages (accelerated by `cargo-binstall` when binaries available)
 - `[gem]` — Ruby packages
@@ -289,8 +292,10 @@ When working with JSON templates (like `opencode.jsonc.tmpl`), be aware of:
 
 This repo is **zsh only**. Fish was removed; do not reintroduce it.
 
-- Functions live in `dot_config/zsh/functions/`, one topic per file (for example `git-worktree.zsh`, `ports.zsh`). They render to `~/.config/zsh/functions/`.
-- Aliases live in `.chezmoidata/aliases-<cat>.yaml`, one file per category. Each renders through `dot_config/zsh/aliases/<cat>.zsh.tmpl` to `~/.config/zsh/aliases/<cat>.zsh`.
+- Functions live in `dot_config/zsh/functions/`, one topic per file (for example
+  `git-worktree.zsh`, `ports.zsh`). They render to `~/.config/zsh/functions/`.
+- Aliases live in `.chezmoidata/aliases-<cat>.yaml`, one file per category. Each renders through
+  `dot_config/zsh/aliases/<cat>.zsh.tmpl` to `~/.config/zsh/aliases/<cat>.zsh`.
 - `dot_zshrc.tmpl` sources all `aliases/*.zsh` first, then `functions/*.zsh`, in one loop.
 - Do not grow catch-all files. Put a new function in the file for its topic. Create a new topic file when no topic fits.
 - Put a new alias in the matching `aliases-<cat>.yaml`. For a new category, add a new data file and a new stub template.
@@ -450,6 +455,8 @@ Before marking any task complete, verify:
 | Zellij | `dot_config/zellij/AGENTS.md` | Tmux-compatible multiplexer, keybindings |
 | WezTerm | `dot_config/wezterm/AGENTS.md` | Terminal emulator, Zellij integration, theming |
 | Ghostty | `dot_config/ghostty/AGENTS.md` | Terminal emulator, tmux integration |
+| Zed | `dot_config/zed/AGENTS.md` | Editor settings and keymap (symlinked), Ruby/JS setup |
+| Grok Build | `docs/grok-build.md` | Editor settings and keybindings (symlinked), launch configs, Claude Code |
 | Aerospace | `dot_config/aerospace/AGENTS.md` | macOS tiling window manager |
 | 1Password | `docs/ONEPASSWORD_SETUP.md` | 1Password service account setup |
 | Cheatsheets | `docs/cheatsheets/` | Keybinding and alias quick references |

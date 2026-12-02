@@ -1,0 +1,36 @@
+# Extensions for editors whose CLI installs them (Grok Build, a VS Code fork, uses `cursor`).
+# Names are <publisher>.<id>. VS Code treats IDs as case-insensitive.
+editor_extensions:
+  - name: anthropic.claude-code
+    installer: [grok_build]
+    description: "Claude Code integration, enables /ide"
+  - name: vscodevim.vim
+    installer: [grok_build]
+    description: "Vim keybindings"
+  - name: Shopify.ruby-lsp
+    installer: [grok_build]
+    description: "Ruby language server"
+  - name: KoichiSasada.vscode-rdbg
+    installer: [grok_build]
+    description: "Ruby debugger (rdbg), supports Docker attach"
+  - name: dbaeumer.vscode-eslint
+    installer: [grok_build]
+    description: "ESLint diagnostics and fix on save"
+  - name: esbenp.prettier-vscode
+    installer: [grok_build]
+    description: "Prettier formatting"
+  - name: Orta.vscode-jest
+    installer: [grok_build]
+    description: "Jest test runner"
+  - name: ms-azuretools.vscode-docker
+    installer: [grok_build]
+    description: "Docker and Compose support"
+  - name: anysphere.remote-containers
+    installer: [grok_build]
+    description: "Dev Containers"
+  - name: Catppuccin.catppuccin-vsc
+    installer: [grok_build]
+    description: "Catppuccin theme"
+  - name: Catppuccin.catppuccin-vsc-icons
+    installer: [grok_build]
+    description: "Catppuccin file icons"

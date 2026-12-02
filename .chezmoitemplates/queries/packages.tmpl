@@ -56,6 +56,13 @@ Supported managers: cargo, npm, pip, go, gem, mise, mas
     {{- end -}}
   {{- end -}}
 
+  {{- /* Editor extensions (grok_build only) */ -}}
+  {{- range $root.editor_extensions -}}
+    {{- if and (has $manager .installer) (ne (toString (get . "install")) "false") -}}
+      {{- $packages = append $packages .name -}}
+    {{- end -}}
+  {{- end -}}
+
   {{- /* Dev tools (cargo only, others handled by mise) */ -}}
   {{- if eq $manager "cargo" -}}
     {{- range $root.dev_tools -}}
