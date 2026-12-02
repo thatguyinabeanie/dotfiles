@@ -285,6 +285,16 @@ When working with JSON templates (like `opencode.jsonc.tmpl`), be aware of:
   Use `github.com/alecthomas/assert/v2` for tests. Imports are grouped (standard, third-party, local).
 - **Lua**: Use stylua formatting, follow luacheck rules. Neovim globals (`vim`) are allowed
 - **Shell**: Use shellcheck for linting. Follow POSIX compatibility where possible
+- **sed must be portable between macOS (BSD) and Linux (GNU)**: scripts can't assume which `sed`
+  is first on `PATH`. A project's mise config can put GNU sed first on macOS
+  (`~/source/console/mise.local.toml` does), which broke apply on December 2, 2026
+  (`.chezmoiscripts/run_onchange_after_100-generate-shell-init-cache.sh.tmpl`).
+  - In-place edits: use `sed -i.bak '...' file && rm -f file.bak`. Never `sed -i '' ...` (BSD
+    only; GNU reads `''` as the script and the script as a filename) or bare `sed -i ...` (GNU
+    only; BSD takes the next argument as the backup suffix).
+  - Stick to POSIX basic or extended regex (`-E`). No GNU-only escapes such as `\+`, `\?`, `\|`,
+    `\s`, `\w`, or `\b` in basic regex, and no GNU-only flags such as `--in-place` or `-z`.
+  - Or avoid sed: write to a temp file and `mv` it over the original.
 - **YAML**: See `.yamllint.yml` for style rules.
 - **Markdown**: Use Vale for prose linting, follow markdownlint rules.
 

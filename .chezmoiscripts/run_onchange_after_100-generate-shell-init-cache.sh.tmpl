@@ -39,7 +39,10 @@ generate "mise-activate" "zsh" "mise activate zsh"
 # _mise_hook_precmd is already registered and fires before the first prompt.
 _mise_cache="$CACHE_DIR/mise-activate.zsh"
 if [[ -f "$_mise_cache" ]]; then
-  sed -i '' '/^_mise_hook$/d' "$_mise_cache"
+  # -i.bak works with both macOS and GNU sed. A project's mise config can put
+  # GNU sed first on PATH (console's mise.local.toml does), and GNU sed reads
+  # `-i ''` as an empty script followed by the real script as a filename.
+  sed -i.bak '/^_mise_hook$/d' "$_mise_cache" && rm -f "$_mise_cache.bak"
 fi
 generate "mise-completion" "zsh" "mise completion zsh"
 
@@ -70,7 +73,7 @@ generate "starship-init" "zsh" "starship init zsh"
 # RPROMPT use '$()' (deferred via promptsubst). Patch PROMPT2 to match.
 _star_cache="$CACHE_DIR/starship-init.zsh"
 if [[ -f "$_star_cache" ]]; then
-  sed -i '' "s|^PROMPT2=\"\(.*\)\"$|PROMPT2='\1'|" "$_star_cache"
+  sed -i.bak "s|^PROMPT2=\"\(.*\)\"$|PROMPT2='\1'|" "$_star_cache" && rm -f "$_star_cache.bak"
 fi
 {{- end }}
 
