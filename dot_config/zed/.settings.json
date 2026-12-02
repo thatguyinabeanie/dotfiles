@@ -17,6 +17,12 @@
     "dock": "left"
   },
   "agent": {
+    "default_model": {
+      "provider": "copilot_chat",
+      "model": "grok-4.7",
+      "enable_thinking": true,
+      "effort": "high"
+    },
     "dock": "right",
     "favorite_models": [],
     "model_parameters": []

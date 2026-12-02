@@ -8,6 +8,9 @@
       "space /": "pane::DeploySearch",
       "space e": "project_panel::ToggleFocus",
       "space a a": "agent::ToggleFocus",
+      // New Claude Agent thread, skipping the "New Thread…" menu. The id is the
+      // ACP registry id in settings.json `agent_servers`.
+      "space a c": ["agent::NewExternalAgentThread", { "agent": "claude-acp" }],
       "space c f": "editor::Format",
       "space c a": "editor::ToggleCodeActions",
       "space t t": "editor::SpawnNearestTask",
