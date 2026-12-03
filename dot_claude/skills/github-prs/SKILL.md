@@ -17,6 +17,10 @@ description: Use when creating a GitHub pull request, writing or editing a PR de
   applied with one click, not just described in prose.
 - Keep PR comments brief and in plain, simple wording: state the issue and the fix, skip lengthy
   prose and rationale.
+- Start each review comment with a label emoji that tells the author how much it matters, using
+  the categories from the Code Review rules: 🎯 blocks the ticket, 🐛 bug or risk, ✨ nice to
+  have, 🧹 nit, ❓ question. Then add at most one feeling emoji where it fits, never on 🎯 or 🐛
+  comments. For example: `🧹 Nit: this could use the existing helper. Not a blocker 🙂`
 
 ## Creating a PR
 

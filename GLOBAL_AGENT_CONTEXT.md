@@ -188,6 +188,19 @@ these steps are done, in order:
 5. **Report back.** Give me the PR link, the effort level and why, and a short summary of the
    findings. Fixing them is a separate step I decide on.
 
+## Writing for Other People
+
+Applies to anything I post or send to other people: GitHub reviews and comments, Slack
+messages, emails, Jira comments.
+
+- Keep the wording as brief and plain as it already is. Add warmth with emoji instead of
+  softer or longer wording, so text written for other people doesn't read as dry or cold.
+- Use at most one feeling emoji per comment or short message (for example 🙂 🙌 🙏 🎉).
+- Skip feeling emoji on serious problems (bugs, security, data loss): a smiley there can read
+  as passive-aggressive. A label emoji alone is fine.
+- When something is genuinely well done, a short positive note is welcome.
+- GitHub review specifics live in the `github-prs` skill.
+
 ## Code Review
 
 - These rules also apply to the reviewer subagent in Finishing a Feature.
