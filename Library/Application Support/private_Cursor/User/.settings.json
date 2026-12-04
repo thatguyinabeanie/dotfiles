@@ -4,7 +4,7 @@
   "workbench.colorTheme": "Catppuccin Mocha",
   "workbench.preferredLightColorTheme": "Catppuccin Latte",
   "workbench.preferredDarkColorTheme": "Catppuccin Mocha",
-  "workbench.iconTheme": "catppuccin-latte",
+  "workbench.iconTheme": "catppuccin-mocha",
   "workbench.editor.editorActionsLocation": "titleBar",
   "workbench.tree.indent": 20,
   "update.releaseTrack": "stable",

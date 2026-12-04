@@ -2,6 +2,7 @@
 // Theme and font are literal because a symlinked file can't be a template.
 // Docs: https://zed.dev/docs/configuring-zed
 {
+  "icon_theme": "Material Icon Theme",
   "agent_servers": {
     "claude-acp": {
       "type": "registry"

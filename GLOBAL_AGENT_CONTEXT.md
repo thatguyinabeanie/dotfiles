@@ -204,9 +204,14 @@ messages, emails, Jira comments.
 ## Code Review
 
 - These rules also apply to the reviewer subagent in Finishing a Feature.
-- Before reviewing a PR, read its Jira ticket to learn what the change is meant to do. Find the
-  ticket key in the branch name, PR title, or PR description. If there is no ticket, ask me for
-  the intent instead of guessing it from the diff.
+- Before reviewing a PR, read its Jira ticket to learn what the change is meant to do. Look for
+  the ticket key in this order, and check every place before deciding there is none:
+  1. the branch name
+  2. the PR title (`gh pr view --json title`)
+  3. the PR description (`gh pr view --json body`)
+
+  A branch without a key does not mean the PR has no ticket. Only when none of the three has a
+  key, ask me for the intent instead of guessing it from the diff.
 - Judge findings against that intent. Flag it when the PR misses part of the ticket or goes
   beyond its scope.
 - Group findings into these categories, most important first. Skip empty categories:
