@@ -80,7 +80,7 @@ QUEST_MAX = 6  # check-generated quests shown in the dungeon view (the rest is a
 
 # Folders that are not notes. link_lint.py has its own list; we extend it so that the note
 # counts in every section agree (the vault holds .md files under .claude and .superpowers).
-SKIP_DIRS = {".git", ".tools", ".reports", ".obsidian", ".claude", ".superpowers", ".trash", "node_modules"}
+SKIP_DIRS = {".git", ".tools", ".reports", ".obsidian", ".claude", ".superpowers", ".trash", "node_modules", "archive"}
 
 OBSIDIAN = f"{HOME}/.local/share/obsidian"
 CONF = brains_conf.load()

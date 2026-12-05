@@ -60,8 +60,8 @@ PERSONAL = f"{HOME}/.local/share/obsidian"
 
 # Folders that are not notes. SKIP_DIRS matches brain-health (so counts agree there). LINT_SKIP
 # is link_lint.py's own list: the set of files a wikilink can resolve to.
-SKIP_DIRS = {".git", ".tools", ".reports", ".obsidian", ".claude", ".superpowers", ".trash", "node_modules"}
-LINT_SKIP = {".git", ".tools", ".reports", ".obsidian", "node_modules"}
+SKIP_DIRS = {".git", ".tools", ".reports", ".obsidian", ".claude", ".superpowers", ".trash", "node_modules", "archive"}
+LINT_SKIP = {".git", ".tools", ".reports", ".obsidian", "node_modules", "archive"}
 # Root files left out of every count: the front-door files never count themselves, and CLAUDE.md is
 # git-ignored globally (~/.config/git/.gitignore), so it exists on one machine only and would make
 # the same brain render differently on each.
