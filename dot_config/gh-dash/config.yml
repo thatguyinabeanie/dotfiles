@@ -1,0 +1,37 @@
+# gh-dash config (work dash). Work machines only; see .chezmoiignore.
+# Docs: https://gh-dash.dev (sections: docs/src/content/docs/configuration/pr-section.mdx).
+# Theme: Catppuccin Mocha mauve, copied from
+#   https://github.com/catppuccin/gh-dash/blob/main/themes/mocha/catppuccin-mocha-mauve.yml
+# (as of 12/05/2026). No repo filter on My PRs: author:@me already covers your employer's org and
+# personal repos.
+
+prSections:
+  - title: My PRs
+    filters: is:open author:@me
+  - title: Review requested
+    filters: is:open review-requested:@me
+  - title: Involved
+    filters: is:open involves:@me -author:@me
+
+defaults:
+  view: prs
+  refetchIntervalMinutes: 5
+  preview:
+    open: false
+
+theme:
+  colors:
+    text:
+      primary: "#cdd6f4"
+      secondary: "#cba6f7"
+      inverted: "#11111b"
+      faint: "#bac2de"
+      warning: "#f9e2af"
+      success: "#a6e3a1"
+      error: "#f38ba8"
+    background:
+      selected: "#313244"
+    border:
+      primary: "#cba6f7"
+      secondary: "#45475a"
+      faint: "#313244"

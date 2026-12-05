@@ -1,0 +1,23 @@
+##
+## WORK DASH SESSION (work machines only; see .chezmoiignore)
+##
+## Open: Prefix+s then "dash" (sesh reads this project), or `tmuxinator start dash`.
+##
+## Layout: main-vertical
+##   Left (large):  gh-dash, GitHub PRs (My PRs, Review requested, Involved)
+##   Right top:     btop, system health
+##   Right bottom:  brain-health --watch (waits until the script exists)
+##
+
+name: dash
+root: ~/
+
+startup_window: dash
+
+windows:
+  - dash:
+      layout: main-vertical
+      panes:
+        - gh-dash
+        - btop
+        - while ! command -v brain-health >/dev/null; do echo "waiting for brain-health..."; sleep 30; done; brain-health --watch
