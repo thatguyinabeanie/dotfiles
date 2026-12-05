@@ -258,3 +258,5 @@ Pictures/Wallpapers/pexels-steve-29652322.jpg
 Pictures/Wallpapers/riverside_by_ArseniXC.heic
 Pictures/Wallpapers/tokyo_street.heic
 Pictures/Wallpapers/village.heic
+source/AGENTS.md
+source/CLAUDE.md

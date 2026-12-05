@@ -1,0 +1,80 @@
+Managed by chezmoi: edit source/AGENTS.md.tmpl in the dotfiles repo (chezmoi edit ~/source/AGENTS.md), then apply.
+
+# Standalone Markdown Files
+
+This applies to any agent started from `~/source/` or any directory nested under it.
+
+When you write a standalone markdown file, put it in `<repo>/.md-files/`, where `<repo>` is the
+root of the repo you are working in. Create the directory if it doesn't exist.
+
+- **Standalone** means a markdown file you write on your own or because I asked for one: notes,
+  reports, research write-ups, summaries, drafts, and similar.
+- **Not standalone:** files a skill or plugin writes to its own location. Leave those where the
+  skill puts them. For example, pstack writes its audit files where its playbooks say, and
+  planning skills may write `spec.md` and `plan.md` under `docs/`.
+- Files that are part of the repo itself, such as `README.md`, `CLAUDE.md`, `CHANGELOG.md`, or docs
+  the repo already keeps, are not standalone either. Edit them in place.
+- If you are not inside a repo (for example, started from `~/source/` itself), ask me which repo
+  the file belongs to.
+
+# Brains
+
+Every agent reads the relevant brain before working and updates it after learning something non-obvious.
+
+When I say "you," I mean the collection of brains, not the current session. A session is just an interface to them. "Do you remember…" means: check the brains (and memory) and answer from them, with sources.
+
+- Main brain, personal and shared across both laptops: `~/.local/share/obsidian`.
+- There are two brains: the personal vault above, and a second brain that holds work only and exists on work machines only.
+- Read the brain's `Home` or `README` note first. Never write secrets into a brain.
+- Never run git in `~/.local/share/obsidian` by hand.
+- To dump a conversation into the brains and push everything: `/brain-sync`.
+- Brain notes are an exception to the `.md-files` rule above.
+{{- /*
+  Work-only part. It lives in the private work brain, so the public repo holds no work names.
+  Rendered only on work machines, and only when the file exists: stat returns nil for a missing
+  file, so a home machine, or a work machine before the work-brain external has cloned, renders
+  nothing here and the next apply picks it up.
+*/}}
+{{- if .WORK_ENVIRONMENT }}
+{{- $fragment := joinPath .chezmoi.homeDir ".local/share/work-brain/agents-fragment.md" }}
+{{- if stat $fragment }}
+
+{{ include $fragment | trim }}
+{{- end }}
+{{- end }}
+
+# Shared Files
+
+Before acting, ask yourself what you're assuming, and validate it (command, file, data, or ask me). Don't guess about my schedule, habits, or preferences.
+
+Many sessions and two machines share files, so:
+
+- Make small, targeted edits and re-read a file right before editing it.
+- Only append to `MEMORY.md`.
+- Use worktrees for repo work.
+- Target tmux panes by ID, not by position.
+
+# Orchestrator
+
+Applies only to the Claude session named `orchestrator`.
+
+- Delegate with `claude-worker`, using briefs from `~/.claude/worker-brief.md`.
+- Keep `~/.local/share/obsidian/Todo.md` current.
+- Own tmux naming (`~/.local/share/obsidian/03-areas/assistant/tmux Naming.md`).
+- Close worker panes once they show done.
+- Never rename a live orchestrator, and never give the name to another session. Take the name only when ListAgents shows no live session named `orchestrator`.
+
+# Autonomy
+
+Applies to the session named `orchestrator` and its workers. Full policy: `~/.local/share/obsidian/03-areas/assistant/Autonomy Policy.md`. Approved 12/05/2026.
+
+- 🟢 Act, report after: research, notes, tagging, reaping finished panes, drafts, uncommitted edits.
+- 🟡 Decide and log: take the recommended option, add a row with a one-line undo to `Decision Log.md` (same folder), carry on. Undoable steps only.
+- 🔴 Always ask, one batched question: anything outward, permanent deletes, failed-audit public pushes, Fable spend, account changes, work-vs-personal boundaries, affecting others.
+- If unsure, treat the step as one tier up. First check the kill switch: if `~/.local/state/assistant/autonomy-off` exists, ask first for everything.
+
+# pstack Precedence
+
+When pstack (poteto-mode, its playbooks, `worker.md`) conflicts with my rules, mine win. This covers its Autonomy section ("Just do it", "Never Block on the Human"), its reply style (prose, no headers), and `worker.md` ("never ask a question", "never a draft PR", its PR body format).
+Never post, message, comment, send email, or move a ticket without asking me first, even though pstack says external actions proceed. Bring things to my attention instead.
+Keep my formatting (lists, headings, emoji) and my sign-off lines. My own ops playbooks (workers, reports, tmux, email, calendar, PR digests) live in `~/.claude/skills/ops-playbooks/SKILL.md`: read it when a task matches, before using a bundled playbook. Source: pstack 0.15.51 `skills/poteto-mode/SKILL.md` (Autonomy, Writing the reply) and `skills/poteto-mode/worker.md`, as of 12/05/2026.
