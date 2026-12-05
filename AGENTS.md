@@ -72,8 +72,8 @@ deployed to `~`. Do not confuse it with this repo's own `AGENTS.md` / `CLAUDE.md
 
 When installing a new agent:
 
-1. **Find where it reads global (user-level) instructions.** Check its current docs (context7
-   or the official site), not memory, and cite the source in the commit message. Note any env
+1. **Find where it reads global (user-level) instructions.** Check its current docs (the
+   official site), not memory, and cite the source in the commit message. Note any env
    var that moves the directory (for example `CODEX_HOME`, `PI_CODING_AGENT_DIR`).
 2. **Check the target first.** If a real file already exists there, show it to me and ask
    before replacing it.

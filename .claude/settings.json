@@ -13,7 +13,6 @@
       "WebFetch(domain:starship.rs)",
       "WebFetch(domain:yazi-rs.github.io)",
       "Skill(update-config)",
-      "mcp__plugin_context7_context7__query-docs",
       "Bash(chezmoi apply:*)",
       "Bash(chezmoi data:*)",
       "Bash(chezmoi diff:*)",

@@ -205,8 +205,6 @@ claude_permissions:
     - "mcp__claude_ai_Slack__slack_search_channels"
     - "mcp__claude_ai_Slack__slack_search_public"
     - "mcp__claude_ai_Slack__slack_search_users"
-    - "mcp__context7__query-docs"
-    - "mcp__context7__resolve-library-id"
     - "mcp__mcp-sumologic__search_sumologic"
     - "Read"
     - "Skill(code-review)"

@@ -59,8 +59,6 @@
 - Every agent on this machine keeps the brains it can reach up to date as it works: personal work
   brain (directory set in `~/.config/assistant/brains.conf`), personal brain `~/.local/share/obsidian`. Use the `brain-dump`
   skill for routing rules and for an explicit save pass.
-- For library/framework/API/CLI questions, use context7 MCP for current docs
-  (full rule: `~/.claude/rules/context7.md`).
 
 ## Citing Sources in Docs
 
