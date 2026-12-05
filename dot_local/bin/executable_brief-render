@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""brief-render: fill ~/.claude/worker-brief.md and print the brief's path.
+
+Usage:
+  brief-render <name> --goal V --context V --sources V --output V
+               [--guardrails V] [--orchestrator REF] [--report PATH]
+               [--template PATH] [--date YYYY-MM-DD] [--model M] [--spawn <cwd> <model>]
+
+  V is literal TEXT, @FILE (read from a file), or @- (read stdin; at most one
+  field may use it). A value that must start with a literal "@" is written "@@...".
+
+Model: the escalation wording depends on the worker's model. Pass --model
+  haiku|sonnet|opus, or let --spawn's <model> supply it. If both are given they
+  must agree. With neither, the sonnet/opus wording is used. For haiku the brief
+  says never to address the user and to escalate to the orchestrator instead.
+
+Output: prints the brief path alone on stdout. With --spawn, calls
+claude-worker and prints the new pane ID on a second line.
+
+Exit codes: 0 ok, 1 render/spawn failure, 2 usage error.
+"""
+import argparse
+import datetime
+import pathlib
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, str(pathlib.Path.home() / ".local/lib"))
+import brains_conf  # noqa: E402
+
+HOME = pathlib.Path.home()
+FIELDS = ["GOAL", "CONTEXT", "SOURCES", "OUTPUT", "GUARDRAILS"]
+REQUIRED = {"GOAL", "CONTEXT", "SOURCES", "OUTPUT"}
+# Placeholders the renderer knows how to fill. Any other {{UPPER}} found in the
+# TEMPLATE is a template bug and fails the render.
+KNOWN = {"NAME", "ORCHESTRATOR", "REPORT", "ESCALATION", "WAITING_STATUS", *FIELDS}
+PLACEHOLDER = re.compile(r"\{\{([A-Z_]+)\}\}")
+
+# Escalation wording by model. Haiku workers never address the user: the user
+# does not want Haiku agents talking to them directly, so their questions go
+# to the orchestrator, which decides whether to bring them to the user.
+ESCALATION_USER = (
+    "- If something is ambiguous or needs a decision only the user can make, "
+    "set the `needs you` status and ask in your pane."
+)
+WAITING_USER = "- `⏳ needs you: <what>`"
+ESCALATION_ORCH = (
+    "- Never address the user. If you hit a question or a decision, SendMessage "
+    "it to `{orch}` in one short message, set your pane title to "
+    "`{name} · ⏳ waiting on orchestrator`, and wait for its reply. Never use "
+    "the `needs you` status."
+)
+WAITING_ORCH = "- `⏳ waiting on orchestrator: <what>`"
+
+
+def die(msg, code=2):
+    print(f"brief-render: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def resolve(value, stdin_used):
+    """Turn TEXT / @FILE / @- into text. Returns (text, stdin_used)."""
+    if value.startswith("@@"):
+        return value[1:], stdin_used
+    if value == "@-":
+        if stdin_used:
+            die("only one field can read stdin (@-)")
+        return sys.stdin.read(), True
+    if value.startswith("@"):
+        path = pathlib.Path(value[1:]).expanduser()
+        if not path.is_file():
+            die(f"no such file for {value!r}")
+        return path.read_text(), stdin_used
+    return value, stdin_used
+
+
+def main():
+    p = argparse.ArgumentParser(add_help=True, usage="brief-render <name> [options]")
+    p.add_argument("name")
+    for f in FIELDS:
+        p.add_argument(f"--{f.lower()}")
+    p.add_argument("--orchestrator")
+    p.add_argument("--report")
+    p.add_argument("--template", default=str(HOME / ".claude/worker-brief.md"))
+    p.add_argument("--date", default=datetime.date.today().isoformat())
+    p.add_argument("--model", choices=["haiku", "sonnet", "opus"])
+    p.add_argument("--spawn", nargs=2, metavar=("CWD", "MODEL"))
+    try:
+        a = p.parse_args()
+    except SystemExit as e:
+        sys.exit(2 if e.code else 0)
+
+    # Same name rule as claude-worker.
+    if not re.fullmatch(r"[a-z0-9-]+", a.name):
+        die("name must match [a-z0-9-]+ (lowercase <verb>-<topic>)")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", a.date):
+        die("--date must be YYYY-MM-DD")
+
+    # The model is known only from --model or --spawn, so check they agree.
+    spawn_model = a.spawn[1] if a.spawn else None
+    if a.model and spawn_model and a.model != spawn_model:
+        die(f"--model {a.model} conflicts with --spawn model {spawn_model}")
+    model = a.model or spawn_model
+    haiku = model == "haiku"
+
+    # Briefs and reports live under the work brain; without it there is nowhere to write them.
+    work_dir = brains_conf.load()["WORK_BRAIN_DIR"]
+    if not work_dir:
+        die("WORK_BRAIN_DIR is not set in the brains config (~/.config/assistant/brains.conf)")
+    reports = pathlib.Path(work_dir) / ".reports"
+    import os
+    orchestrator = a.orchestrator or os.environ.get("ORCHESTRATOR") or "orchestrator"
+    report = a.report or str(reports / f"{a.date}-{a.name}.md")
+
+    values = {"NAME": a.name, "ORCHESTRATOR": orchestrator, "REPORT": report}
+    values["ESCALATION"] = (ESCALATION_ORCH.format(orch=orchestrator, name=a.name)
+                            if haiku else ESCALATION_USER)
+    values["WAITING_STATUS"] = WAITING_ORCH if haiku else WAITING_USER
+    stdin_used = False
+    for f in FIELDS:
+        raw = getattr(a, f.lower())
+        if raw is None:
+            if f in REQUIRED:
+                continue  # reported below, only if the template uses it
+            values[f] = ""
+        else:
+            values[f], stdin_used = resolve(raw, stdin_used)
+
+    tpl_path = pathlib.Path(a.template).expanduser()
+    if not tpl_path.is_file():
+        die(f"template not found: {tpl_path}", 1)
+    tpl = tpl_path.read_text()
+
+    # Validate against the TEMPLATE's own placeholders, before substitution.
+    # Values are never scanned, so double-brace text inside a value is safe.
+    used = set(PLACEHOLDER.findall(tpl))
+    unknown = sorted(used - KNOWN)
+    if unknown:
+        die(f"template has unknown placeholders: {', '.join(unknown)}", 1)
+    missing = sorted(f for f in REQUIRED if f in used and f not in values)
+    if missing:
+        die("missing required: " + ", ".join(f"--{m.lower()}" for m in missing))
+
+    # One pass: substituted text is never re-scanned.
+    out = PLACEHOLDER.sub(lambda m: values[m.group(1)], tpl)
+
+    reports.mkdir(parents=True, exist_ok=True)
+    brief = reports / f"{a.date}-{a.name}-brief.md"
+    brief.write_text(out)
+    print(brief)
+
+    if a.spawn:
+        cwd, model = a.spawn
+        r = subprocess.run(["claude-worker", a.name, cwd, model, str(brief)],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            sys.stderr.write(r.stderr)
+            die("claude-worker failed", 1)
+        print(r.stdout.strip())
+
+
+if __name__ == "__main__":
+    main()

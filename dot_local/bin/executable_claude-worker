@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# claude-worker: start a named Claude worker in a split of the orchestrator's tmux pane.
+#
+# Usage: claude-worker <name> <cwd> <model> <brief-file>
+#   name        lowercase <verb>-<topic>; used as the Claude session name and pane title
+#   cwd         directory the worker starts in
+#   model       haiku | sonnet | opus (pick per ~/.claude/rules/subagent-models.md)
+#   brief-file  a filled-in copy of ~/.claude/worker-brief.md
+#
+# Env:
+#   ORCHESTRATOR_PANE  pane to split (default: $TMUX_PANE, the caller's own pane)
+#
+# Prints the new pane's ID.
+set -euo pipefail
+
+usage() { sed -n '4,13p' "$0" >&2; exit 2; }
+[ $# -eq 4 ] || usage
+name=$1 cwd=$2 model=$3 brief=$4
+
+target=${ORCHESTRATOR_PANE:-${TMUX_PANE:-}}
+[ -n "$target" ] || { echo "claude-worker: not inside tmux and ORCHESTRATOR_PANE is unset" >&2; exit 1; }
+[ -d "$cwd" ] || { echo "claude-worker: no such directory: $cwd" >&2; exit 1; }
+[ -s "$brief" ] || { echo "claude-worker: brief missing or empty: $brief" >&2; exit 1; }
+case $name in ''|*[!a-z0-9-]*) echo "claude-worker: name must be lowercase <verb>-<topic>" >&2; exit 1 ;; esac
+
+win=$(tmux display-message -p -t "$target" '#{window_id}')
+
+# Show pane titles on this window only, so each worker's status reads at a
+# glance without changing the global tmux config.
+tmux set-option -w -t "$win" pane-border-status top
+tmux set-option -w -t "$win" pane-border-format ' #{pane_title} '
+tmux set-option -w -t "$win" main-pane-width 50%
+
+# Give workers the brains when they exist.
+extra=()
+# shellcheck disable=SC1091  # installed by chezmoi
+. "$HOME/.local/lib/brains-conf.sh"
+brains_conf_load
+for d in "$WORK_BRAIN_DIR" "$HOME/.local/share/obsidian"; do
+  [ -n "$d" ] && [ -d "$d" ] && extra+=(--add-dir "$d")
+done
+
+# The pane's shell reads the brief itself, so its text never goes through
+# tmux's argument parsing (quotes and newlines survive intact).
+cmd=$(printf 'exec claude -n %q --model %q' "$name" "$model")
+for a in ${extra[@]+"${extra[@]}"}; do cmd+=" $(printf '%q' "$a")"; done
+# `--` ends the options: --add-dir takes several values and would otherwise
+# swallow the brief as another directory.
+cmd+=" -- \"\$(cat $(printf '%q' "$brief"))\""
+
+# Default: each worker gets its own window, named after it, in the
+# orchestrator's session, so the orchestrator's pane stays readable.
+# WORKER_MODE=split puts it beside the orchestrator instead.
+if [ "${WORKER_MODE:-window}" = split ]; then
+  pane=$(tmux split-window -d -P -F '#{pane_id}' -t "$target" -c "$cwd" "$cmd")
+  tmux select-layout -t "$win" main-vertical
+else
+  session=$(tmux display-message -p -t "$target" '#{session_name}')
+  pane=$(tmux new-window -d -P -F '#{pane_id}' -t "$session:" -n "$name" -c "$cwd" "$cmd")
+  # A fixed name, so tmux's auto-rename doesn't replace it with the command.
+  tmux set-option -w -t "$pane" automatic-rename off
+  tmux set-option -w -t "$pane" pane-border-status top
+  tmux set-option -w -t "$pane" pane-border-format ' #{pane_title} '
+fi
+
+# Claude sets the terminal title on its own; block that so the status the
+# worker writes with `tmux select-pane -T` stays visible.
+tmux set-option -p -t "$pane" allow-set-title off 2>/dev/null || true
+tmux select-pane -t "$pane" -T "$name · 🏃 starting"
+echo "$pane"
