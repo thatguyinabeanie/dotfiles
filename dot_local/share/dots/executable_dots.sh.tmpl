@@ -56,7 +56,9 @@ DOTS_INTERRUPT_FLAG="$DOTS_STATE_DIR/interrupted"
 # Print every descendant of $1, parents before children.
 _dots_descendants() {
   local c
-  for c in $(pgrep -P "$1" 2>/dev/null); do
+  # command -p: use the system pgrep. Homebrew's proctools pgrep ignores -P and
+  # lists every process, which hangs this walk and would feed them all to kill.
+  for c in $(command -p pgrep -P "$1" 2>/dev/null); do
     echo "$c"
     _dots_descendants "$c"
   done
