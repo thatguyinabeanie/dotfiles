@@ -1,0 +1,15 @@
+.config/brain-backup/env
+.config/brain-backup/prompt.md
+.config/gh-dash/config.yml
+.config/reminders/env
+.config/tmuxinator/dash.yml
+.local/bin/brain-backup
+.local/bin/habits-collect
+.local/bin/remind
+.local/bin/reminders-notify
+.local/bin/reminders-tick
+.local/share/reminders/lib.sh
+.local/share/work-brain
+Library/LaunchAgents/com.user.brain-backup.plist
+Library/LaunchAgents/com.user.reminders-tick.plist
+source/civisrc

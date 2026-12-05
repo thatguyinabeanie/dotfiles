@@ -38,6 +38,10 @@ pre-push:
     denylist:
       run: .scripts/hooks/pre-push-denylist.sh {1} {2}
       use_stdin: true
+    # Render the repo as a work and as a home machine, and fail if the home render (or a symlink
+    # source it ships) holds a denylisted word. Target-list differences only warn.
+    environments:
+      run: .scripts/check-environments.sh
     gitleaks:
       run: gitleaks detect --no-banner --log-level=error
 
