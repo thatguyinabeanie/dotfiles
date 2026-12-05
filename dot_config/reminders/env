@@ -1,0 +1,10 @@
+# Read by ~/.local/share/reminders/lib.sh (the reminders engine). Plain shell assignments.
+# Work window: reminders make noise only inside it. Outside it they are held and released at the
+# next window open (see reminders-tick). Times are local (America/Chicago), HHMM.
+# Source of these defaults: the personal work notes, Work Habits note (as of 12/05/2026): median first activity
+# 10:00 to 10:21 on every weekday, 10:00 to 15:00 active on 69% to 83% of weekdays, 18:00 on 38%.
+# These are defaults to confirm (design open question 6), not facts about the schedule.
+REMINDERS_DAY_FIRST=1        # 1 = Monday
+REMINDERS_DAY_LAST=5         # 5 = Friday
+REMINDERS_TIME_START=1000
+REMINDERS_TIME_END=1800

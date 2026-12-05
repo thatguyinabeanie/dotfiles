@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# remind: the command line for the reminders engine (see reminders-tick for how reminders fire).
+#
+#   remind add [options] MESSAGE...   add an entry to the Active Reminders note
+#       --at "YYYY-MM-DD HH:MM" | --in MINUTES | --every "<daily|weekdays|mon..sun> HH:MM"
+#       --level gentle|important   (default gentle)
+#       --id ID                    (default: made from the message)
+#       --step MINUTES             minutes between ladder rungs (default 10)
+#       --quiet-off                fire outside the work window. For tests only.
+#       --say-off                  never speak. For tests only.
+#   remind list                    every entry with its state (open, done, missed, held, snoozed)
+#   remind done ID                 mark the latest occurrence done
+#   remind snooze ID [MINUTES]     restart the ladder after MINUTES (default 10)
+#   remind rm ID                   delete the entry from the note (state lines stay as history)
+#   remind missed                  entries marked missed, with the reason
+#   remind pause-all | resume-all  the kill switch: while paused the tick does nothing
+#   remind status                  paused or running, and the work window
+#
+# The note is plain markdown in the work brain; `add` and `rm` are the only things that edit it.
+# shellcheck disable=SC2034,SC2153,SC2016
+set -Eeuo pipefail
+
+REM_LOG_TAG=remind
+# shellcheck source=/dev/null
+. "${REMINDERS_LIB:-$HOME/.local/share/reminders/lib.sh}"
+
+die() { echo "remind: $*" >&2; exit 1; }
+
+# latest_occ ID: the occurrence of ID that last had an event, or "-" (a one-time reminder).
+latest_occ() {
+  local occ=-
+  if [ -f "$REMINDERS_EVENTS" ]; then
+    occ=$($AWK -F'\t' -v id="$1" '$2 == id { o = $3 } END { print (o == "" ? "-" : o) }' "$REMINDERS_EVENTS")
+  fi
+  echo "$occ"
+}
+
+# require_entry ID: the id must exist in the note.
+require_entry() {
+  rem_entries | cut -f1 | /usr/bin/grep -Fxq -- "$1" || die "no entry with id '$1' (try: remind list)"
+}
+
+cmd_add() {
+  local at="" every="" level=gentle id="" step="" quiet_off=0 say_off=0 msg line mins due
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --at) at="${2:?--at needs a date}"; shift ;;
+      --in)
+        mins="${2:?--in needs minutes}"; shift
+        case "$mins" in *[!0-9]*|"") die "--in needs a whole number of minutes" ;; esac
+        due=$(($(rem_now) + mins * 60))
+        at=$(rem_fmt "$due" "%Y-%m-%d %H:%M") ;;
+      --every) every="${2:?--every needs a spec}"; shift ;;
+      --level) level="${2:?--level needs gentle or important}"; shift ;;
+      --id) id="${2:?--id needs a value}"; shift ;;
+      --step) step="${2:?--step needs minutes}"; shift ;;
+      --quiet-off) quiet_off=1 ;;
+      --say-off) say_off=1 ;;
+      --) shift; break ;;
+      -*) die "unknown option $1" ;;
+      *) break ;;
+    esac
+    shift
+  done
+  msg="$*"
+  [ -n "$msg" ] || die "add needs a message"
+  { [ -n "$at" ] || [ -n "$every" ]; } || die "add needs --at, --in, or --every"
+  { [ -z "$at" ] || [ -z "$every" ]; } || die "use --at/--in or --every, not both"
+  case "$level" in gentle|important) ;; *) die "--level must be gentle or important" ;; esac
+  case "$msg" in *" · "*) die "the message cannot contain ' · ' (it separates fields)" ;; esac
+  [ -z "$at" ] || rem_epoch "$at" >/dev/null || die "bad time '$at'; use \"YYYY-MM-DD HH:MM\""
+  [ -f "$REMINDERS_NOTE" ] || die "note not found: $REMINDERS_NOTE"
+
+  if [ -z "$id" ]; then
+    # First five words of the message, lowercased, as a slug.
+    id=$(printf '%s' "$msg" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | cut -d- -f1-5 | /usr/bin/sed 's/^-*//; s/-*$//')
+    [ -n "$id" ] || id=reminder
+  fi
+  case "$id" in *[!a-z0-9_-]*|"") die "id may use only a-z 0-9 _ -" ;; esac
+  if rem_entries | cut -f1 | /usr/bin/grep -Fxq -- "$id"; then die "id '$id' already exists"; fi
+
+  line="- [ ] id:$id"
+  if [ -n "$at" ]; then line="$line · at:$at"; else line="$line · every:$every"; fi
+  line="$line · level:$level · kind:script"
+  [ -z "$step" ] || line="$line · step:$step"
+  [ "$quiet_off" = 0 ] || line="$line · quiet:off"
+  [ "$say_off" = 0 ] || line="$line · say:off"
+  line="$line · msg:$msg"
+  # The Active section is the last one in the note, so appending adds to it.
+  printf '%s\n' "$line" >> "$REMINDERS_NOTE"
+  rem_log "added id=$id ${at:+at=$at}${every:+every=$every} level=$level"
+  echo "added: $id"
+}
+
+cmd_list() {
+  local id at every level kind quiet say step msg occ_due occ due status base maxr held now label
+  now=$(rem_now)
+  printf '%-22s %-10s %-9s %-17s %s\n' ID STATE LEVEL WHEN MESSAGE
+  while IFS=$'\t' read -r id at every level kind quiet say step msg; do
+    occ_due=$(rem_occurrence "$id" "$at" "$every" "$now" || true)
+    case "$occ_due" in
+      bad) label=invalid; occ=- ;;
+      "") label=waiting; occ=$(latest_occ "$id") ;;
+      *) occ=${occ_due%% *}; due=${occ_due#* }; label=pending ;;
+    esac
+    read -r status base maxr held <<EOF
+$(rem_state "$id" "$occ")
+EOF
+    case "$status" in
+      done|missed) label=$status ;;
+      *)
+        if [ "$label" = pending ]; then
+          if [ "$held" = 1 ]; then label=held
+          elif [ "$maxr" -gt 0 ]; then label="rung$maxr"
+          elif [ "$base" -gt 0 ] && [ "$base" -gt "$now" ]; then label=snoozed
+          elif [ "$now" -lt "$due" ]; then label=scheduled; fi
+        fi ;;
+    esac
+    printf '%-22s %-10s %-9s %-17s %s\n' "$id" "$label" "$level" "$([ "$at" != - ] && echo "$at" || echo "every $every")" "$msg"
+  done < <(rem_entries)
+}
+
+cmd_done() {
+  local id="${1:?usage: remind done ID}"
+  require_entry "$id"
+  rem_event "$id" "$(latest_occ "$id")" "done" cli
+  rem_log "done id=$id (cli)"
+  echo "done: $id"
+}
+
+cmd_snooze() {
+  local id="${1:?usage: remind snooze ID [MINUTES]}" mins="${2:-10}" until
+  case "$mins" in *[!0-9]*|"") die "MINUTES must be a whole number" ;; esac
+  require_entry "$id"
+  until=$(($(rem_now) + mins * 60))
+  rem_event "$id" "$(latest_occ "$id")" snooze "$until"
+  rem_log "snooze id=$id until=$until (cli)"
+  echo "snoozed: $id for $mins minutes"
+}
+
+cmd_rm() {
+  local id="${1:?usage: remind rm ID}" tmp
+  require_entry "$id"
+  tmp=$(mktemp)
+  # Drop only that entry's line. `cat >` rewrites in place, so Obsidian keeps the same file.
+  $AWK -v id="$id" 'index($0, "- [ ] id:" id " · ") != 1 && $0 != "- [ ] id:" id { print }' "$REMINDERS_NOTE" > "$tmp"
+  cat "$tmp" > "$REMINDERS_NOTE"
+  rm -f "$tmp"
+  rem_log "removed id=$id from the note"
+  echo "removed: $id"
+}
+
+cmd_missed() {
+  [ -f "$REMINDERS_EVENTS" ] || { echo "none"; return 0; }
+  local epoch id occ ev arg found=0
+  while IFS=$'\t' read -r epoch id occ ev arg; do
+    [ "$ev" = missed ] || continue
+    found=1
+    printf '%s  %s  occurrence=%s  reason=%s\n' "$(rem_fmt "$epoch" "%Y-%m-%d %H:%M")" "$id" "$occ" "$arg"
+  done < "$REMINDERS_EVENTS"
+  [ "$found" = 1 ] || echo "none"
+}
+
+case "${1:-help}" in
+  add) shift; cmd_add "$@" ;;
+  list) cmd_list ;;
+  done) shift; cmd_done "$@" ;;
+  snooze) shift; cmd_snooze "$@" ;;
+  rm) shift; cmd_rm "$@" ;;
+  missed) cmd_missed ;;
+  pause-all) mkdir -p "$REMINDERS_STATE_DIR"; : > "$REMINDERS_PAUSE_FLAG"; rem_log "pause-all"; echo "paused: the tick does nothing until: remind resume-all" ;;
+  resume-all) rm -f "$REMINDERS_PAUSE_FLAG"; rem_log "resume-all"; echo "resumed" ;;
+  status)
+    if [ -e "$REMINDERS_PAUSE_FLAG" ]; then echo "paused (remind resume-all to restart)"; else echo "running"; fi
+    echo "work window: days $REMINDERS_DAY_FIRST-$REMINDERS_DAY_LAST (1=Mon), $REMINDERS_TIME_START to $REMINDERS_TIME_END local"
+    echo "note: $REMINDERS_NOTE" ;;
+  _event) shift; rem_event "$@" ;;  # internal: used by reminders-notify
+  help|-h|--help) /usr/bin/sed -n '2,19p' "$0" | /usr/bin/sed 's/^# \{0,1\}//' ;;
+  *) die "unknown command '$1' (try: remind help)" ;;
+esac

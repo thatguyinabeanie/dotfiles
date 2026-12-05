@@ -184,6 +184,25 @@ dev_tools:
   - name: 1password-cli
     installer: [mise]
 
+  # Reminders engine (macOS alert dialogs with buttons; tap: vjeantet/tap in taps.yaml)
+  # Parked as of 12/05/2026: `brew install alerter` fails with "Xcode (26.2) is too outdated,
+  # update to Xcode 27.0". Re-add (delete `install: false`) after the Xcode update, then run
+  # `dots-install brew`. Until then reminders-notify uses its osascript dialog fallback.
+  # Source: personal work brain, .reports/2026-12-05-build-reminders-p1.md
+  - name: alerter
+    installer: [brew]
+    install: false
+    description: "macOS alerts with Done/Snooze buttons; prints the clicked button on stdout"
+
+  # Work dash (GitHub PR dashboard TUI). MIT, v4.27.0 released 11/30/2026 (source:
+  # `gh api repos/dlvhdr/gh-dash`, as of 12/05/2026). No brew formula, so it installs from the
+  # GitHub release binary through mise's github backend. Config and the `dash` tmuxinator project
+  # are work-only (.chezmoiignore); the binary itself installs on every machine.
+  - name: gh-dash
+    mise_name: "github:dlvhdr/gh-dash"
+    installer: [mise]
+    description: "Terminal dashboard for GitHub PRs and issues (used by the dash tmux session)"
+
   # ============================================================
   # EDITORS — Extra editors, terminals, and shell tools
   # ============================================================

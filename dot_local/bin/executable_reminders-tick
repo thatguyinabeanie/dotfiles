@@ -1,0 +1,148 @@
+#!/usr/bin/env bash
+# reminders-tick: the reminders engine. launchd runs it every minute (com.user.reminders-tick).
+# Reads the open entries in the Active Reminders note, decides which are due, and fires the
+# escalation ladder. No AI, no network. It never writes to the note; run state goes to
+# ~/.local/state/reminders/events.tsv and one line per decision goes to ~/.local/log/reminders.log.
+#
+# Usage: reminders-tick [--dry-run] [--now "YYYY-MM-DD HH:MM"]
+#   --dry-run  decide and log, but write no state and send no notification
+#   --now      fake clock, for testing quiet hours and the ladder
+#
+# The ladder (design section 2), counted from the due time (or the snooze time) in steps of
+# `step` minutes (default 10):
+#   rung 1 at +0      banner
+#   rung 2 at +1 step banner, "(2nd nudge)"
+#   rung 3 at +2 step `important` only: say once, then a dialog with Done and Snooze
+#   end    gentle: marked missed at +2 steps. important: the dialog marks done, snoozed, or missed;
+#          if it never reports back, missed at +3 steps + 10 minutes.
+# A rung more than REMINDERS_STALE_SECONDS late is dropped and the reminder is marked missed, so
+# opening the lid after a sleep does not set off a burst of old nudges.
+# Quiet hours (work window in lib.sh): a reminder that comes due outside it is held, then released
+# at the first tick inside the window with the ladder restarted from that moment. `quiet:off` on an
+# entry bypasses this; it is meant for tests.
+# shellcheck disable=SC2034,SC2153,SC2016
+set -Eeuo pipefail
+
+REM_LOG_TAG=tick
+# shellcheck source=/dev/null
+. "${REMINDERS_LIB:-$HOME/.local/share/reminders/lib.sh}"
+
+NOTIFY="${REMINDERS_NOTIFY:-$(dirname "$0")/reminders-notify}"
+DRY_RUN=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) DRY_RUN=1 ;;
+    --now) REMINDERS_NOW="${2:?--now needs "YYYY-MM-DD HH:MM"}"; export REMINDERS_NOW; shift ;;
+    *) echo 'usage: reminders-tick [--dry-run] [--now "YYYY-MM-DD HH:MM"]' >&2; exit 2 ;;
+  esac
+  shift
+done
+
+# Nothing to do without the note. Quiet exit, because this runs every minute.
+[ -f "$REMINDERS_NOTE" ] || exit 0
+# Kill switch: `remind pause-all` creates this flag.
+[ -e "$REMINDERS_PAUSE_FLAG" ] && exit 0
+
+mkdir -p "$REMINDERS_STATE_DIR"
+# One tick at a time (a manual run can overlap launchd's). mkdir is atomic; a lock whose process
+# is gone is stale and gets replaced.
+LOCK="$REMINDERS_STATE_DIR/tick.lock"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  if kill -0 "$(cat "$LOCK/pid" 2>/dev/null || echo 0)" 2>/dev/null; then exit 0; fi
+  rm -rf "$LOCK"
+  mkdir "$LOCK" 2>/dev/null || exit 0
+fi
+echo $$ > "$LOCK/pid"
+trap 'rm -rf "$LOCK"' EXIT
+
+NOW=$(rem_now)
+
+# event ID OCC EVENT [ARG]: record state, unless this is a dry run.
+event() {
+  if [ "$DRY_RUN" = 1 ]; then rem_log "dry-run: event $*"; else rem_event "$@"; fi
+}
+
+# spawn ARGS...: run the notifier detached so a waiting dialog never holds up the next tick.
+# The plist sets AbandonProcessGroup so launchd does not kill it when this script exits.
+spawn() {
+  if [ "$DRY_RUN" = 1 ]; then rem_log "dry-run: notify $*"; return 0; fi
+  "$NOTIFY" "$@" </dev/null >> "$REMINDERS_LOG" 2>&1 &
+}
+
+while IFS=$'\t' read -r id at every level kind quiet say step msg; do
+  occ_due=$(rem_occurrence "$id" "$at" "$every" "$NOW" || true)
+  case "$occ_due" in
+    "") continue ;;  # not due today
+    bad)
+      read -r st _ _ _ <<EOF
+$(rem_state "$id" "-")
+EOF
+      if [ "$st" = open ]; then
+        rem_log "invalid schedule id=$id at=$at every=$every: marking missed"
+        event "$id" "-" missed invalid-schedule
+      fi
+      continue ;;
+  esac
+  occ=${occ_due%% *}
+  due=${occ_due#* }
+
+  read -r status base maxr held <<EOF
+$(rem_state "$id" "$occ")
+EOF
+  [ "$status" = open ] || continue
+  [ "$base" -eq 0 ] && base=$due
+  [ "$NOW" -ge "$base" ] || continue
+
+  # ---- quiet hours -------------------------------------------------------------------------
+  if [ "$quiet" != off ] && ! rem_window_open "$NOW"; then
+    if [ "$maxr" -eq 0 ] && [ "$held" -eq 0 ]; then
+      rem_log "held id=$id occ=$occ reason=quiet-hours"
+      event "$id" "$occ" held
+    fi
+    continue
+  fi
+  if [ "$maxr" -eq 0 ] && [ "$held" -eq 1 ]; then
+    rem_log "released id=$id occ=$occ ladder restarts now"
+    event "$id" "$occ" released "$NOW"
+    base=$NOW
+  fi
+
+  # ---- ladder ------------------------------------------------------------------------------
+  elapsed=$((NOW - base))
+  step_s=$((step * 60))
+  last_rung=2; [ "$level" = important ] && last_rung=3
+  n=$((maxr + 1))
+
+  if [ "$n" -gt "$last_rung" ]; then
+    # The ladder has run its course; this is the "Stop" in the design.
+    if [ "$level" = important ]; then
+      if [ "$elapsed" -ge $((3 * step_s + 600)) ]; then
+        rem_log "missed id=$id occ=$occ reason=dialog-never-answered"
+        event "$id" "$occ" missed dialog-never-answered
+      fi
+    elif [ "$elapsed" -ge $((2 * step_s)) ]; then
+      rem_log "missed id=$id occ=$occ reason=ladder-end level=$level"
+      event "$id" "$occ" missed ladder-end
+    fi
+    continue
+  fi
+
+  threshold=$(((n - 1) * step_s))
+  [ "$elapsed" -ge "$threshold" ] || continue
+  if [ "$elapsed" -ge $((threshold + REMINDERS_STALE_SECONDS)) ]; then
+    rem_log "missed id=$id occ=$occ reason=stale rung=$n late=${elapsed}s"
+    event "$id" "$occ" missed stale
+    continue
+  fi
+
+  [ "$msg" = "-" ] && msg=$id
+  rem_log "fire id=$id occ=$occ rung=$n level=$level"
+  # Record the rung first: if the notifier fails we do not want to fire it again next minute.
+  event "$id" "$occ" "rung$n"
+  case "$n" in
+    1) spawn banner "Reminder" "$msg" ;;
+    2) spawn banner "Reminder (2nd nudge)" "$msg" ;;
+    3) spawn dialog "$id" "$occ" "$msg" "$say" ;;
+  esac
+done < <(rem_entries)

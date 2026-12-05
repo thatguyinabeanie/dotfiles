@@ -1,0 +1,168 @@
+# shellcheck shell=bash disable=SC2034,SC2016
+# Shared helpers for the reminders engine (macOS): remind, reminders-tick, reminders-notify.
+# Sourced, never executed. No AI anywhere in here: timing must never depend on a model.
+#
+# Design: ~/.local/share/obsidian/03-areas/assistant/Reminders and Automation Design.md
+# Runbook: ~/.local/share/obsidian/03-areas/assistant/Reminders Engine.md
+#
+# Public repo rule: this file holds no reminder content. Reminders live in the Active Reminders
+# note inside the work brain (WORK_BRAIN_DIR in the local brains config); run state lives in ~/.local/state/reminders (untracked).
+#
+# Every external tool is called by absolute path on purpose. Under launchd the PATH is short, and
+# in an interactive shell `date` may resolve to GNU coreutils; the BSD flags used below (-j -f, -r)
+# only exist on /bin/date.
+
+REMINDERS_CONFIG="${REMINDERS_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/reminders/env}"
+# shellcheck source=/dev/null
+[ -f "$REMINDERS_CONFIG" ] && . "$REMINDERS_CONFIG"
+
+# Each value can be overridden by the config file or the environment (tests use the environment).
+# With no work brain configured the note path stays empty: rem_entries and reminders-tick treat a
+# missing note as "no reminders", and remind says the note was not found.
+# shellcheck source=/dev/null
+[ -f "$HOME/.local/lib/brains-conf.sh" ] && . "$HOME/.local/lib/brains-conf.sh" && brains_conf_load
+if [ -n "${WORK_BRAIN_DIR:-}" ]; then : "${REMINDERS_NOTE:=$WORK_BRAIN_DIR/Active Reminders.md}"; else : "${REMINDERS_NOTE:=}"; fi
+: "${REMINDERS_STATE_DIR:=${XDG_STATE_HOME:-$HOME/.local/state}/reminders}"
+: "${REMINDERS_LOG:=$HOME/.local/log/reminders.log}"
+# Work window: reminders only make noise inside it (HHMM, local time, inclusive start, exclusive end).
+: "${REMINDERS_DAY_FIRST:=1}"     # 1 = Monday ... 7 = Sunday
+: "${REMINDERS_DAY_LAST:=5}"
+: "${REMINDERS_TIME_START:=1000}"
+: "${REMINDERS_TIME_END:=1800}"
+# A rung that is this many seconds late is dropped and the reminder is marked missed (Mac was asleep).
+: "${REMINDERS_STALE_SECONDS:=1800}"
+
+REMINDERS_EVENTS="$REMINDERS_STATE_DIR/events.tsv"
+REMINDERS_PAUSE_FLAG="$REMINDERS_STATE_DIR/pause-all"
+
+DATE=/bin/date
+AWK=/usr/bin/awk
+
+rem_log() {
+  local line
+  line=$(printf '%s %s: %s' "$($DATE +%Y-%m-%dT%H:%M:%S)" "${REM_LOG_TAG:-reminders}" "$*")
+  mkdir -p "$(dirname "$REMINDERS_LOG")"
+  printf '%s\n' "$line" >> "$REMINDERS_LOG"
+  if [ -t 2 ]; then printf '%s\n' "$line" >&2; fi
+  return 0
+}
+
+# rem_epoch "YYYY-MM-DD HH:MM": local time to epoch seconds. Prints nothing and fails on bad input.
+rem_epoch() {
+  $DATE -j -f "%Y-%m-%d %H:%M" "$1" +%s 2>/dev/null
+}
+
+# rem_now: current epoch, or the fake clock REMINDERS_NOW="YYYY-MM-DD HH:MM" (for tests).
+rem_now() {
+  if [ -n "${REMINDERS_NOW:-}" ]; then
+    rem_epoch "$REMINDERS_NOW" || { echo "bad REMINDERS_NOW: $REMINDERS_NOW" >&2; return 1; }
+  else
+    $DATE +%s
+  fi
+}
+
+# rem_fmt EPOCH FORMAT
+rem_fmt() { $DATE -r "$1" +"$2"; }
+
+# rem_window_open EPOCH: success when EPOCH falls inside the work window.
+rem_window_open() {
+  local dow hhmm
+  read -r dow hhmm <<EOF
+$(rem_fmt "$1" "%u %H%M")
+EOF
+  [ "$dow" -ge "$REMINDERS_DAY_FIRST" ] && [ "$dow" -le "$REMINDERS_DAY_LAST" ] || return 1
+  # 10# forces base 10 so "0800" is not read as octal.
+  [ "$((10#$hhmm))" -ge "$((10#$REMINDERS_TIME_START))" ] && [ "$((10#$hhmm))" -lt "$((10#$REMINDERS_TIME_END))" ]
+}
+
+# rem_entries: one tab-separated line per open entry under "## Active" in the note:
+#   id at every level kind quiet say step msg      ("-" when a field is empty, so `read` keeps the columns)
+# Line format: `- [ ] id:x · at:2026-12-07 10:00 · level:important · kind:script · msg:Text`
+# Only the "## Active" section is read, so the format examples elsewhere in the note stay inert.
+rem_entries() {
+  [ -f "$REMINDERS_NOTE" ] || return 0
+  LC_ALL=C $AWK '
+    function dash(s) { return (s == "" ? "-" : s) }
+    /^## / { active = ($0 ~ /^## Active/); next }
+    active && /^- \[ \] / {
+      line = substr($0, 7)
+      id = at = every = level = kind = quiet = say = step = msg = ""
+      while (length(line) > 0) {
+        if (substr(line, 1, 4) == "msg:") { msg = substr(line, 5); break }
+        p = index(line, " · ")
+        if (p == 0) { tok = line; line = "" } else { tok = substr(line, 1, p - 1); line = substr(line, p + length(" · ")) }
+        c = index(tok, ":"); if (c == 0) continue
+        k = substr(tok, 1, c - 1); v = substr(tok, c + 1)
+        if (k == "id") id = v; else if (k == "at") at = v; else if (k == "every") every = v
+        else if (k == "level") level = v; else if (k == "kind") kind = v; else if (k == "quiet") quiet = v
+        else if (k == "say") say = v; else if (k == "step") step = v
+      }
+      if (id == "") next
+      gsub(/\t/, " ", msg)
+      printf "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", id, dash(at), dash(every), dash(level == "" ? "gentle" : level), dash(kind == "" ? "script" : kind), dash(quiet), dash(say), dash(step == "" ? "10" : step), dash(msg)
+    }
+  ' "$REMINDERS_NOTE"
+}
+
+# rem_event ID OCC EVENT [ARG]: append one line to the state file. The only writer of events.
+# Events: rung1 rung2 rung3 done missed snooze held released.
+rem_event() {
+  mkdir -p "$REMINDERS_STATE_DIR"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$(rem_now)" "$1" "$2" "$3" "${4:--}" >> "$REMINDERS_EVENTS"
+}
+
+# rem_state ID OCC: prints "status base maxrung held" derived from the event history.
+#   status  open | done | missed
+#   base    epoch the ladder counts from (0 = the original due time); moved by snooze and released
+#   maxrung highest rung fired since the last base change
+#   held    1 when the reminder is waiting out quiet hours
+rem_state() {
+  if [ ! -f "$REMINDERS_EVENTS" ]; then echo "open 0 0 0"; return 0; fi
+  LC_ALL=C $AWK -F'\t' -v id="$1" -v occ="$2" '
+    BEGIN { status = "open"; base = 0; maxr = 0; held = 0 }
+    $2 == id && $3 == occ {
+      ev = $4
+      if (ev == "done" || ev == "missed") status = ev
+      else if (ev == "snooze" || ev == "released") { status = "open"; base = $5; maxr = 0; held = 0 }
+      else if (ev ~ /^rung[123]$/) { r = substr(ev, 5) + 0; if (r > maxr) maxr = r }
+      else if (ev == "held") held = 1
+    }
+    END { print status, base, maxr, held }
+  ' "$REMINDERS_EVENTS"
+}
+
+# rem_occurrence ID AT EVERY NOW: prints "OCC DUE" for the occurrence that is current at NOW.
+#   at:    one occurrence, OCC "-"
+#   every: "<daily|weekdays|mon..sun> HH:MM"; OCC is today's date, and nothing is printed until
+#          today's time has passed. Yesterday's missed run is not revived.
+# Prints nothing when there is no current occurrence; fails with "bad" when the spec is invalid.
+rem_occurrence() {
+  local at="$2" every="$3" now="$4" due spec hm dow today
+  if [ "$at" != "-" ]; then
+    due=$(rem_epoch "$at") || { echo bad; return 1; }
+    echo "- $due"
+  elif [ "$every" != "-" ]; then
+    spec=${every%% *}
+    hm=${every#* }
+    today=$(rem_fmt "$now" "%Y-%m-%d")
+    dow=$(rem_fmt "$now" "%u")
+    case "$spec" in
+      daily) ;;
+      weekdays) [ "$dow" -le 5 ] || return 0 ;;
+      mon) [ "$dow" = 1 ] || return 0 ;;
+      tue) [ "$dow" = 2 ] || return 0 ;;
+      wed) [ "$dow" = 3 ] || return 0 ;;
+      thu) [ "$dow" = 4 ] || return 0 ;;
+      fri) [ "$dow" = 5 ] || return 0 ;;
+      sat) [ "$dow" = 6 ] || return 0 ;;
+      sun) [ "$dow" = 7 ] || return 0 ;;
+      *) echo bad; return 1 ;;
+    esac
+    due=$(rem_epoch "$today $hm") || { echo bad; return 1; }
+    [ "$now" -ge "$due" ] || return 0
+    echo "$today $due"
+  else
+    echo bad
+    return 1
+  fi
+}

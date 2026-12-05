@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# reminders-notify: the one place that talks to the screen. reminders-tick spawns it detached.
+#
+# Usage: reminders-notify banner TITLE MESSAGE
+#        reminders-notify dialog ID OCC MESSAGE [SAY]
+#   banner  a macOS notification (osascript, built in). Returns at once.
+#   dialog  an alert that waits for the user and reports the answer through `remind`:
+#             Done        -> done
+#             Snooze 10m  -> snooze (ladder restarts in 10 minutes)
+#             no answer   -> missed
+#           Backend: alerter (brew, https://github.com/vjeantet/alerter) when installed, because it
+#           returns the clicked button on stdout. Without it, an osascript dialog is the fallback.
+#           If neither shows, the reminder stays open until `remind done <id>` or the tick marks it missed.
+#           SAY is "off" to skip the spoken line. Anything else speaks MESSAGE once with `say`.
+# shellcheck disable=SC2034,SC2153,SC2016
+set -Eeuo pipefail
+
+REM_LOG_TAG=notify
+# shellcheck source=/dev/null
+. "${REMINDERS_LIB:-$HOME/.local/share/reminders/lib.sh}"
+
+REMIND="${REMINDERS_REMIND:-$(dirname "$0")/remind}"
+SNOOZE_MIN=10
+DIALOG_TIMEOUT="${REMINDERS_DIALOG_TIMEOUT:-120}"
+
+# Text goes in as argv so quotes in a message cannot break the AppleScript.
+banner() {
+  /usr/bin/osascript -e 'on run argv' \
+    -e 'display notification (item 2 of argv) with title (item 1 of argv)' \
+    -e 'end run' -- "$1" "$2"
+}
+
+# dialog_alerter MESSAGE: prints Done, Snooze, or Timeout. The Done button is the single action; the
+# close button is labelled "Snooze 10m" so one click answers, with no dropdown to open first.
+dialog_alerter() {
+  local out
+  out=$(alerter --title "Reminder" --message "$1" --actions "Done" --close-label "Snooze ${SNOOZE_MIN}m" \
+    --timeout "$DIALOG_TIMEOUT" --group "reminders" 2>/dev/null || true)
+  rem_log "alerter result: ${out:-<empty>}"
+  case "$out" in
+    Done|@ACTIONCLICKED) echo Done ;;
+    @CLOSED) echo Snooze ;;
+    *) echo Timeout ;;
+  esac
+}
+
+# dialog_osascript MESSAGE: same contract. Needs a GUI session; launchd user agents have one.
+dialog_osascript() {
+  local out
+  out=$(/usr/bin/osascript -e 'on run argv' \
+    -e 'with timeout of ((item 2 of argv as integer) + 30) seconds' -e 'tell application "System Events"' -e 'activate' -e 'display dialog (item 1 of argv) with title "Reminder" buttons {"Snooze 10m", "Done"} giving up after (item 2 of argv as integer)' -e 'end tell' -e 'end timeout' \
+    -e 'end run' -- "$1" "$DIALOG_TIMEOUT" 2>&1 || true)
+  rem_log "osascript dialog result: ${out:-<empty>}"
+  case "$out" in
+    *"gave up:true"*) echo Timeout ;;
+    *"button returned:Done"*) echo Done ;;
+    *"button returned:Snooze"*) echo Snooze ;;
+    *) echo Timeout ;;
+  esac
+}
+
+dialog() {
+  local id="$1" occ="$2" msg="$3" say="${4:--}" answer until
+  if [ "$say" != off ]; then /usr/bin/say "$msg" || true; fi
+  if command -v alerter >/dev/null 2>&1; then
+    answer=$(dialog_alerter "$msg")
+  else
+    rem_log "alerter not installed: using the osascript dialog"
+    answer=$(dialog_osascript "$msg")
+  fi
+  case "$answer" in
+    Done)
+      rem_log "dialog id=$id answer=done"
+      "$REMIND" _event "$id" "$occ" "done" dialog ;;
+    Snooze)
+      until=$(($(rem_now) + SNOOZE_MIN * 60))
+      rem_log "dialog id=$id answer=snooze until=$until"
+      "$REMIND" _event "$id" "$occ" snooze "$until" ;;
+    *)
+      rem_log "dialog id=$id answer=none: marking missed"
+      "$REMIND" _event "$id" "$occ" missed dialog-timeout ;;
+  esac
+}
+
+case "${1:-}" in
+  banner) banner "${2:?title}" "${3:?message}" ;;
+  dialog) dialog "${2:?id}" "${3:?occ}" "${4:?message}" "${5:--}" ;;
+  *) echo "usage: reminders-notify banner TITLE MESSAGE | dialog ID OCC MESSAGE [SAY]" >&2; exit 2 ;;
+esac

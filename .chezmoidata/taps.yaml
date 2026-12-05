@@ -13,3 +13,5 @@ homebrew_taps:
     description: "Atlassian CLI tools"
   - name: charmbracelet/tap
     description: "Charmbracelet CLI tools (mods, glow, etc.)"
+  - name: vjeantet/tap
+    description: "alerter: macOS alert dialogs with buttons (reminders engine)"
