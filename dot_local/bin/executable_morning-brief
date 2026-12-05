@@ -1,0 +1,300 @@
+#!/usr/bin/env bash
+# morning-brief: start-of-day brief as a Slack DM to yourself (macOS, work machine only).
+# Weekdays get the daily edition, Mondays the bigger start-of-week edition.
+#
+# Usage: morning-brief [--dry-run | --send] [--monday] [--now] [--title TEXT] [--model NAME]
+#   --dry-run   (default) build the brief and print it; send nothing
+#   --send      also DM it to yourself (one Slack message, to MB_SLACK_USER_ID only)
+#   --monday    force the Monday edition (otherwise it is automatic on Mondays)
+#   --now       skip the weekday, too-late, and vacation guards (manual runs). The work-machine
+#               guard still applies.
+#   --title     override the first line of the brief (for example "TEST: morning brief")
+#   --model     override the model (default: MB_MODEL, else sonnet)
+#
+# How it works: bash gathers the local data with no AI (sprint, availability, holidays, top
+# priorities, review baseline, live GitHub review requests, last week's goal check-up on
+# Mondays). ONE headless Claude call then reads Calendar, Gmail, and Slack (read-only tools)
+# and writes the brief. In --send mode that call may also use the single Slack send tool.
+#
+# Guards (same style as brain-backup, none use AI):
+#   (a) work machine: ~/.config/brain-backup/env sets BRAIN_BACKUP_WORK=true
+#   (b) weekday Mon-Fri, and not later than MB_LATEST_HOUR (a catch-up after the Mac slept
+#       past that hour would be a stale "morning" brief)
+#   (c) vacation flag file ~/.local/state/assistant/vacation does not exist
+#
+# Local settings (not in the dotfiles repo) go in ~/.config/morning-brief/env, a shell file:
+#   MB_SLACK_USER_ID   required for --send: your own Slack user ID
+#   MB_SLACK_URL       workspace URL for permalinks, for example https://example.slack.com
+#   MB_SLACK_CHANNELS  space-separated ID=label pairs to scan for incidents
+#   MB_GMAIL_LABEL     Gmail label with the mail that needs attention
+#   MB_GH_OWNER        GitHub org or user to search for review requests
+#   MB_SERVICES        comma-separated vendor services you depend on; status-feed incidents for other
+#                      services are left out (channels with ID=label where label has "incident" are not filtered)
+#   MB_SPRINT_FILE, MB_RADAR_FILE, MB_HOLIDAYS_FILE, MB_JIRA_FILE, MB_TODO_FILE, MB_GOALS_FILE
+#                      optional notes (any may be unset); the brain files the data comes from
+#   MB_TODO_HEADING    heading text above the top priorities list in MB_TODO_FILE
+#   MB_LATEST_HOUR     default 13
+#   MB_MODEL           default sonnet
+# The prompt lives in ~/.config/morning-brief/prompt.md (override: MB_PROMPT_FILE) and stays
+# generic: company details come from the notes and settings above at runtime.
+set -Eeuo pipefail
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+
+# PreToolUse hook for the Slack send tool (called by Claude Code, not by hand): "morning-brief --guard-send".
+# Hard guard behind the prompt rule. It allows the send only when channel_id is exactly MB_SLACK_USER_ID
+# (your own DM) and only once per run. Anything else, including a parse failure, exits 2, which blocks the call.
+# An allowed send also writes today's marker so a catch-up run cannot send a second brief.
+if [ "${1:-}" = "--guard-send" ]; then
+  _state="${XDG_STATE_HOME:-$HOME/.local/state}/assistant"
+  _want="${MB_SLACK_USER_ID:-}"
+  _got=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("tool_input",{}).get("channel_id",""))' 2>/dev/null) || _got=""
+  _glog() { printf '%s morning-brief: guard-send %s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$*" >> "$_state/morning-brief.log"; }
+  if [ -z "$_want" ] || [ "$_got" != "$_want" ]; then
+    _glog "BLOCKED: target is not the configured self-DM"
+    echo "morning-brief: blocked, the only allowed Slack target is your own DM" >&2; exit 2
+  fi
+  if [ -n "${MB_SEND_COUNTER:-}" ] && [ -e "$MB_SEND_COUNTER" ]; then
+    _glog "BLOCKED: second send in one run"
+    echo "morning-brief: blocked, one message per run" >&2; exit 2
+  fi
+  [ -n "${MB_SEND_COUNTER:-}" ] && : > "$MB_SEND_COUNTER"
+  : > "$_state/morning-brief.sent-$(date +%Y-%m-%d)"
+  _glog "allowed: self-DM, marker written"
+  exit 0
+fi
+
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/morning-brief"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/assistant"
+LOG_FILE="$STATE_DIR/morning-brief.log"
+VACATION_FLAG="$STATE_DIR/vacation"
+WORK_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/brain-backup/env"
+
+SEND=0 FORCE_MONDAY=0 NOW=0 TITLE="" MODEL_ARG=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --dry-run) SEND=0 ;;
+    --send) SEND=1 ;;
+    --monday) FORCE_MONDAY=1 ;;
+    --now) NOW=1 ;;
+    --title) TITLE="${2:?--title needs text}"; shift ;;
+    --model) MODEL_ARG="${2:?--model needs a name}"; shift ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    *) echo "usage: morning-brief [--dry-run|--send] [--monday] [--now] [--title TEXT] [--model NAME]" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+log() {
+  local line
+  line=$(printf '%s morning-brief: %s' "$(date +%Y-%m-%dT%H:%M:%S)" "$*")
+  [ -d "$STATE_DIR" ] && printf '%s\n' "$line" >> "$LOG_FILE"
+  if [ -t 2 ]; then printf '%s\n' "$line" >&2; fi
+  return 0
+}
+# Local fallback when Slack delivery fails: a macOS banner through the reminders engine.
+# Text goes as argv so quotes cannot break anything.
+banner() {
+  if [ -x "$HOME/.local/bin/reminders-notify" ]; then
+    "$HOME/.local/bin/reminders-notify" banner "Morning brief" "$1" || true
+  else
+    osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "Morning brief"' -e 'end run' -- "$1" || true
+  fi
+}
+
+# ---- (a) work machine -------------------------------------------------------
+if [ ! -f "$WORK_ENV" ]; then echo "morning-brief: skip, not a work machine (no $WORK_ENV)" >&2; exit 0; fi
+BRAIN_BACKUP_WORK=""
+# shellcheck disable=SC1090  # rendered by chezmoi on work machines only
+. "$WORK_ENV"
+if [ "$BRAIN_BACKUP_WORK" != "true" ]; then echo "morning-brief: skip, BRAIN_BACKUP_WORK is not true" >&2; exit 0; fi
+mkdir -p "$STATE_DIR"
+
+# Local settings. Values already in the environment win over the file.
+# shellcheck disable=SC1091  # local file, may not exist
+[ -f "$CONFIG_DIR/env" ] && . "$CONFIG_DIR/env"
+PROMPT_FILE="${MB_PROMPT_FILE:-$CONFIG_DIR/prompt.md}"
+MODEL="${MODEL_ARG:-${MB_MODEL:-sonnet}}"
+LATEST_HOUR="${MB_LATEST_HOUR:-13}"
+
+DOW=$(date +%u)
+HOUR=$((10#$(date +%H)))
+if [ "$NOW" -eq 1 ]; then
+  log "guards (weekday, late, vacation): skipped by --now"
+else
+  # (b) weekday and not too late
+  if [ "$DOW" -gt 5 ]; then log "skip: weekend (day $DOW)"; exit 0; fi
+  if [ "$HOUR" -ge "$LATEST_HOUR" ]; then log "skip: it is ${HOUR}:xx, past the latest hour (${LATEST_HOUR}); too late for a morning brief"; exit 0; fi
+  # (c) vacation
+  if [ -e "$VACATION_FLAG" ]; then log "skip: vacation flag present (${VACATION_FLAG}); run 'brain-backup vacation off' to resume"; exit 0; fi
+  # (d) already sent today (a catch-up must not send a second brief)
+  if [ "$SEND" -eq 1 ] && [ -e "$STATE_DIR/morning-brief.sent-$(date +%Y-%m-%d)" ]; then log "skip: today's brief was already sent"; exit 0; fi
+  log "guards: ok (day ${DOW}, hour ${HOUR})"
+fi
+find "$STATE_DIR" -maxdepth 1 -name 'morning-brief.sent-*' -mtime +7 -delete 2>/dev/null || true
+
+[ -f "$PROMPT_FILE" ] || { log "ERROR: prompt not found: $PROMPT_FILE"; banner "Prompt not found, see log"; exit 1; }
+if [ "$SEND" -eq 1 ] && [ -z "${MB_SLACK_USER_ID:-}" ]; then
+  log "ERROR: MB_SLACK_USER_ID not set (see $CONFIG_DIR/env)"; banner "Slack user ID not configured, see log"; exit 1
+fi
+
+EDITION=daily
+if [ "$FORCE_MONDAY" -eq 1 ] || [ "$DOW" -eq 1 ]; then EDITION=monday; fi
+TODAY=$(date +%m/%d/%Y)
+WEEKDAY=$(date +%A)
+[ -n "$TITLE" ] || { TITLE="Morning brief, ${WEEKDAY} ${TODAY}"; [ "$EDITION" = monday ] && TITLE="${TITLE}, week ahead"; }
+
+# ---- local data blocks (no AI) -------------------------------------------------
+have() { [ -n "${1:-}" ] && [ -f "$1" ]; }
+# Drop [[wiki|text]] link syntax to its text, [[x]] to x.
+unwiki() { sed -E 's/\[\[[^]|]*\|([^]]*)\]\]/\1/g; s/\[\[([^]]*)\]\]/\1/g'; }
+updated_of() { sed -n 's/^updated: *//p' "$1" | head -1; }
+# Count weekdays from date $1 to date $2 (both YYYY-MM-DD), inclusive of $1, exclusive of $2.
+weekdays_between() {
+  local d="$1" end="$2" n=0 dow
+  while [ "$d" != "$end" ]; do
+    dow=$(date -j -f %Y-%m-%d "$d" +%u); [ "$dow" -le 5 ] && n=$((n + 1))
+    d=$(date -j -v+1d -f %Y-%m-%d "$d" +%Y-%m-%d)
+  done
+  echo "$n"
+}
+
+block_sprint() {
+  have "${MB_SPRINT_FILE:-}" || return 0
+  echo "## Sprint (file: ${MB_SPRINT_FILE##*/}, updated $(updated_of "$MB_SPRINT_FILE"))"
+  grep -E '^\| (Name|Dates|Goals|Progress) \|' "$MB_SPRINT_FILE" | unwiki | cut -c1-420
+  local dates start end s e
+  dates=$(grep -E '^\| Dates \|' "$MB_SPRINT_FILE" | grep -oE '[0-9]{2}/[0-9]{2}/[0-9]{4}' | head -2 | tr '\n' ' ')
+  if [ -n "$dates" ]; then
+    read -r start end <<<"$dates"
+    s=$(date -j -f %m/%d/%Y "$start" +%Y-%m-%d); e=$(date -j -f %m/%d/%Y "$end" +%Y-%m-%d)
+    local tdy; tdy=$(date +%Y-%m-%d)
+    # Workday number of today, counting the start day as 1; total workdays up to the end day.
+    # The end day is the closing review day, so it counts in the total.
+    echo "Computed: sprint workday $(( $(weekdays_between "$s" "$tdy") + 1 )) of $(( $(weekdays_between "$s" "$e") + 1 )) (start $start, end $end)"
+  fi
+}
+
+block_radar() {
+  have "${MB_RADAR_FILE:-}" || return 0
+  echo "## Availability strip (file: ${MB_RADAR_FILE##*/}, updated $(updated_of "$MB_RADAR_FILE")). Names removed on purpose."
+  # Table rows under the availability heading; replace the first column with Teammate N.
+  awk -F'|' '
+    /Out-of-office and availability/ {on=1; next}
+    on && /^## / {on=0}
+    on && /^\|/ {
+      if ($0 ~ /---/) {print; next}
+      if (!hdr) {hdr=1; print; next}
+      n++; $2=" Teammate " n " "; out=$1; for (i=2;i<NF;i++) out=out "|" $i; print out "|"
+    }' "$MB_RADAR_FILE" | cut -c1-260
+}
+
+block_holidays() {
+  have "${MB_HOLIDAYS_FILE:-}" || return 0
+  echo "## Holidays (file: ${MB_HOLIDAYS_FILE##*/}, updated $(updated_of "$MB_HOLIDAYS_FILE"))"
+  awk '/^## Short answer/ {on=1; next} on && /^## / {exit} on && NF' "$MB_HOLIDAYS_FILE" | unwiki | cut -c1-300
+}
+
+block_todo() {
+  have "${MB_TODO_FILE:-}" || return 0
+  echo "## Top priorities (file: ${MB_TODO_FILE##*/}, updated $(updated_of "$MB_TODO_FILE"))"
+  awk -v h="${MB_TODO_HEADING:-What matters first}" 'index($0,h) && /^#/ {on=1; next} on && /^#/ {exit} on && /^[0-9]+\./' "$MB_TODO_FILE" | head -5 | sed -E 's/^[0-9]+\. */- /' | unwiki | cut -c1-300
+}
+
+block_jira() {
+  have "${MB_JIRA_FILE:-}" || return 0
+  echo "## Review baseline (file: ${MB_JIRA_FILE##*/}, as of $(updated_of "$MB_JIRA_FILE"); rows in Code Review or Owner Review; not live)"
+  grep -E '\| (Code Review|Owner Review) \|' "$MB_JIRA_FILE" | unwiki | sed -E 's/\]\(([^)]*)\)/ <\1>/g; s/\[//g' | cut -c1-330 | head -12
+}
+
+block_github() {
+  command -v gh >/dev/null 2>&1 || { echo "## Live pull requests: gh not available (unverified)"; return 0; }
+  local owner=() out
+  [ -n "${MB_GH_OWNER:-}" ] && owner=(--owner "$MB_GH_OWNER")
+  if out=$(gh search prs --review-requested=@me --state=open "${owner[@]}" --limit 15 \
+      --json repository,number,title,url,isDraft -q '.[] | select(.isDraft|not) | "- \(.repository.nameWithOwner)#\(.number) \(.title) <\(.url)>"' 2>&1); then
+    echo "## Live pull requests waiting on your review (gh, as of $TODAY)"
+    [ -n "$out" ] && echo "$out" | cut -c1-240 || echo "(none)"
+  else
+    echo "## Live pull requests: gh search failed (unverified): $(echo "$out" | head -c 160 | tr '\n' ' ')"
+  fi
+}
+
+block_goals() {
+  [ "$EDITION" = monday ] || return 0
+  have "${MB_GOALS_FILE:-}" || return 0
+  echo "## Last week's goal check-up (file: ${MB_GOALS_FILE##*/}; latest entry)"
+  awk '/^### Week of/ {buf=""; on=1} on {buf=buf $0 "\n"} END {printf "%s", buf}' "$MB_GOALS_FILE" | unwiki | head -c 3200
+  echo
+}
+
+DATA="$(block_sprint; echo; block_radar; echo; block_holidays; echo; block_todo; echo; block_jira; echo; block_github; echo; block_goals)"
+
+# ---- the one Claude call ------------------------------------------------------
+MODE=dry-run; [ "$SEND" -eq 1 ] && MODE=send
+PROMPT="$(cat "$PROMPT_FILE")
+
+## Run inputs
+
+- Today: ${WEEKDAY} ${TODAY}
+- Edition: ${EDITION}
+- Title line: ${TITLE}
+- Delivery mode: ${MODE}
+- Your own Slack user ID (the only allowed send target): ${MB_SLACK_USER_ID:-(not set)}
+- Gmail label: ${MB_GMAIL_LABEL:-(none configured; skip email)}
+- Slack workspace URL for permalinks: ${MB_SLACK_URL:-(unknown; omit Slack links you cannot build)}
+- Slack channels to scan (ID=label): ${MB_SLACK_CHANNELS:-(none configured; skip incidents)}
+- Services the person depends on (vendor status feeds are filtered to these): ${MB_SERVICES:-(not configured; report any open incident)}
+
+## Local data blocks
+
+${DATA}"
+
+CAL=mcp__claude_ai_Google_Calendar
+GM=mcp__claude_ai_Gmail
+SL=mcp__claude_ai_Slack
+ALLOW="${CAL}__list_events,${CAL}__get_event,${CAL}__list_calendars,${GM}__search_threads,${GM}__get_thread,${SL}__slack_read_channel,${SL}__slack_read_thread"
+# Second guard: every write tool of these connectors is also listed as disallowed. The one send tool
+# is allowed only in --send mode, and the prompt pins its target to the user's own ID.
+DENY="${CAL}__create_event,${CAL}__update_event,${CAL}__delete_event,${CAL}__respond_to_event,${GM}__send_message,${GM}__reply,${GM}__forward,${GM}__create_draft,${GM}__update_draft,${GM}__delete_draft,${GM}__label_message,${GM}__label_thread,${GM}__unlabel_message,${GM}__unlabel_thread,${GM}__update_message_labels,${GM}__trash_message,${GM}__trash_thread,${GM}__create_label,${GM}__delete_label,${GM}__update_label,${GM}__mark_message_spam,${GM}__mark_thread_spam,${SL}__slack_send_message_draft,${SL}__slack_schedule_message,${SL}__slack_create_canvas,${SL}__slack_update_canvas"
+if [ "$SEND" -eq 1 ]; then ALLOW="${ALLOW},${SL}__slack_send_message"; else DENY="${DENY},${SL}__slack_send_message"; fi
+
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/morning-brief-XXXXXX")
+trap 'rm -rf "$TMP"' EXIT
+log "start: edition=${EDITION} mode=${MODE} model=${MODEL}; local data $(printf '%s' "$DATA" | wc -c | tr -d ' ') bytes"
+
+# Hard send guard: the hook (this script, --guard-send) blocks any Slack send that is not the self-DM.
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+HOOKS=$(python3 -I -c 'import json,sys; print(json.dumps({"hooks":{"PreToolUse":[{"matcher":sys.argv[1],"hooks":[{"type":"command","command":sys.argv[2]+" --guard-send"}]}]}}))' "${SL}__slack_send_message" "$SELF")
+export MB_SLACK_USER_ID="${MB_SLACK_USER_ID:-}" MB_SEND_COUNTER="$TMP/send-counter"
+
+cd "$STATE_DIR"
+claude -p \
+  --model "$MODEL" \
+  --settings "$HOOKS" \
+  --no-session-persistence \
+  --allowedTools "$ALLOW" \
+  --disallowedTools "$DENY" \
+  -- "$PROMPT" < /dev/null > "$TMP/out.txt" 2> "$TMP/err.txt" || {
+    log "ERROR: claude exited non-zero: $(head -c 400 "$TMP/err.txt" | tr '\n' ' ')"
+    banner "Brief failed, see ~/.local/state/assistant/morning-brief.log"
+    exit 1
+  }
+
+if [ ! -s "$TMP/out.txt" ]; then log "ERROR: empty output"; banner "Brief came back empty, see log"; exit 1; fi
+cat "$TMP/out.txt"
+
+if [ "$SEND" -eq 1 ]; then
+  if grep -q '^SENT:' "$TMP/out.txt"; then
+    log "sent: $(grep '^SENT:' "$TMP/out.txt" | tail -1 | head -c 200)"
+  elif [ -e "$TMP/send-counter" ]; then
+    # The hook allowed a send, so a DM may well be out. Do not exit non-zero: that would let a catch-up send again.
+    log "WARN: send was allowed by the guard but no SENT line came back; check the DM. Not retrying."
+  else
+    log "ERROR: no send happened; $(grep '^SEND FAILED' "$TMP/out.txt" | head -c 300)"
+    # Fallback: show the first lines of the brief locally so the day still starts informed.
+    banner "$(head -n 3 "$TMP/out.txt" | tr '\n' ' ' | head -c 220)"
+    exit 1
+  fi
+else
+  log "dry-run done: $(wc -l < "$TMP/out.txt" | tr -d ' ') lines"
+fi
