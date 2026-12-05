@@ -6,7 +6,7 @@
 ## Quick Overview
 
 - **Purpose**: Ghostty is a high-performance, GPU-accelerated terminal emulator.
-- **Integration**: Tightly integrated with tmux for session management and Nushell/Zsh for startup.
+- **Integration**: Tightly integrated with tmux for session management and Zsh for startup.
 
 ## Configuration Discovery
 
