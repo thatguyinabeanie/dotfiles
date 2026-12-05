@@ -12,6 +12,11 @@ plain-text renderer takes over when it is not (or with --plain, or when piped).
 Runbook: ~/.local/share/obsidian/03-areas/assistant/runbooks/Brain Health.md
 Optional local config (${BRAINS_CONF:-~/.config/assistant/brains.conf}, via ~/.local/lib/brains_conf.py):
 WORK_BRAIN_DIR and SHARED_BRAIN_DIR. A brain whose directory is unset is left out of every section.
+The "Work cards" section checks every file under the vault's work/ folder with the same rules as the
+brain-gate commit hook (~/.local/lib/brain_cards.py), to catch anything that got past it (for example a
+commit made with hooks off). Detail terms come from LEAK_WORDS in the config; without it only that
+check is skipped. It never prints the terms. The "vault repo is private" check is not here: it needs
+the network, and this dashboard stays offline.
 """
 import argparse
 import concurrent.futures as cf
@@ -29,6 +34,11 @@ import time
 
 sys.path.insert(0, os.path.expanduser("~/.local/lib"))
 import brains_conf  # noqa: E402
+
+try:
+    import brain_cards  # noqa: E402  (shared with the brain-gate hook)
+except ImportError:  # not installed yet: the Work cards section says so
+    brain_cards = None
 
 # Read-only means no bytecode cache either: importing link_lint.py must not write into a brain.
 sys.dont_write_bytecode = True
@@ -384,6 +394,43 @@ def index_rows(brains):
     return rows
 
 
+def work_card_rows():
+    """Rules for work/ cards in the vault, working tree only. Never prints detail terms (counts only)."""
+    work = f"{OBSIDIAN}/work"
+    if brain_cards is None:
+        return [row(WARN, ["rules", "brain_cards.py not installed in ~/.local/lib", ""], dict(error="brain_cards missing"))]
+    if not os.path.isdir(work):
+        return [row(NA, ["work/", "no work/ folder in the vault yet", ""], dict(applies=False))]
+    rows = []
+    hook = f"{OBSIDIAN}/.git/hooks/pre-commit"
+    try:
+        with open(hook, encoding="utf-8", errors="replace") as fh:
+            ours = "# brain-gate-hook" in fh.read()
+        rows.append(row(OK if ours else WARN, ["commit hook", "brain-gate installed" if ours else "pre-commit exists but is not brain-gate",
+                                                "" if ours else "merge it by hand: call brain-gate --hook"], dict(hook=ours)))
+    except OSError:
+        rows.append(row(FAIL, ["commit hook", "no pre-commit hook in the vault", "chezmoi apply installs it"], dict(hook=False)))
+    terms = brain_cards.detail_terms(CONF)
+    rows.append(row(OK if terms else NA, ["detail terms", f"{len(terms)} checked" if terms else "skipped, no LEAK_WORDS on this machine", ""],
+                    dict(terms=len(terms))))
+    problems = brain_cards.check_tree(OBSIDIAN, terms)
+    companies = sorted(d for d in os.listdir(work) if os.path.isdir(os.path.join(work, d)) and not d.startswith("."))
+    for c in companies + ["(work/ root)"]:
+        if c == "(work/ root)":
+            files = [f for f in os.listdir(work) if os.path.isfile(os.path.join(work, f)) and f != ".DS_Store"]
+            bad = {k: v for k, v in problems.items() if k.count("/") == 1}
+        else:
+            files = [f for _, _, fs in os.walk(os.path.join(work, c)) for f in fs if f.endswith(".md")]
+            bad = {k: v for k, v in problems.items() if k.startswith(f"work/{c}/")}
+        if c == "(work/ root)" and not files:
+            continue
+        # Show the first problem with any matched terms cut off (a detail hit says only how many).
+        first = next(iter(sorted(bad.items())), None)
+        msg = (f"{first[0].rsplit('/', 1)[-1]}: {first[1][0].split(': ')[0]}" if first else "")
+        rows.append(row(FAIL if bad else OK, [c, f"{len(files)} files, {len(bad)} refused", msg], dict(company=c, files=len(files), refused=len(bad))))
+    return rows
+
+
 def collect():
     ll_err = None
     try:
@@ -489,6 +536,8 @@ def collect():
                 ["brain", "dated", "stale", "undated", "oldest"], fresh_rows),
         section("index", "Index", "brain-index --check (read-only), Index.md at each brain's root",
                 ["brain", "Index.md"], index_rows(BRAINS)),
+        section("workcards", "Work cards", "brain_cards.py rules over vault work/ (same as the brain-gate hook), working tree",
+                ["check", "result", "first problem"], work_card_rows()),
     ]
 
     # jobs
@@ -758,6 +807,11 @@ def quest_list(secs):
                 add(st, f"Refresh the {fancy(d['name'])} Index.md (run brain-index)", sid)
             elif sid == "freshness" and d.get("name"):
                 add(st, f"Dust off the {d.get('stale', 0)} stale scrolls in the {fancy(d['name'])}", sid)
+            elif sid == "workcards":
+                if d.get("refused"):
+                    add(st, f"Purge the {d['refused']} refused work scrolls in {d['company']} (run brain-gate --tree)", sid)
+                else:
+                    add(st, f"Forge the work-card hook ({r['cells'][0]}: {r['cells'][1]})", sid)
             elif sid == "todo" and d.get("section"):
                 add(st, f"Tame the '{d['section']}' pile ({d.get('open', '?')} open)", sid)
             elif sid == "backup":

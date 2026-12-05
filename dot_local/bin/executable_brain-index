@@ -26,6 +26,11 @@ Personal brain rules (it is read by agents on the home laptop, so it must hold n
      the work brain (people names, project, team, system and repo titles) plus the extra words from
      LEAK_WORDS in the local config. A hit refuses the write (exit 3). The term list is never stored
      in a file. If the work brain is absent (home laptop) only the extra words are checked.
+  3. Notes under work/ (the vault's work cards) are left out of the personal index entirely, like
+     mirror notes. Their rules (surface-only, per-card fields, word caps, detail terms) are enforced
+     by brain-gate at commit time and re-checked by brain-health, so this guard no longer has to fire
+     on card titles. It still protects every other part of the index. A "Work" section with one entry
+     per company folder comes later (migration plan 0.1.6).
 
 Local config: ${BRAINS_CONF:-~/.config/assistant/brains.conf}, read by ~/.local/lib/brains_conf.py.
 Keys used here: WORK_BRAIN_DIR (unset: the work brain is skipped), LEAK_WORDS and LEAK_SCAN_SUBDIRS
@@ -195,7 +200,8 @@ class Brain:
             mirrors = mirror_dirs(raw)
             raw = [(f, fm) for f, fm in raw
                    if not any(f == d or f.startswith(d + os.sep) for d in mirrors)
-                   and not WORKISH_TITLE.search(os.path.basename(f)[:-3])]
+                   and not WORKISH_TITLE.search(os.path.basename(f)[:-3])
+                   and f.split(os.sep)[0] != "work"]  # work/<company>/ cards: brain-gate owns them (rule 3)
         self.notes = raw
 
     def link(self, rel, label=None):
