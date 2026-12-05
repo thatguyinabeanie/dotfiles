@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# autonomy: kill switch for the assistant's autonomy tiers. Usage: autonomy off|on|status
+#   off     create the flag file: every step becomes ask-first (green and yellow count as red)
+#   on      remove the flag file: the normal green/yellow/red tiers apply again
+#   status  print the current state
+# Agents check the flag before acting; see the Autonomy Policy note in the personal vault.
+set -Eeuo pipefail
+
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/assistant"
+FLAG="$STATE_DIR/autonomy-off"
+
+case "${1:-status}" in
+  off)
+    mkdir -p "$STATE_DIR"
+    : > "$FLAG"
+    echo "autonomy: OFF (flag file created); everything is ask-first" ;;
+  on)
+    rm -f "$FLAG"
+    echo "autonomy: ON (flag file removed); normal tiers apply" ;;
+  status)
+    if [ -e "$FLAG" ]; then echo "autonomy: OFF (everything is ask-first)"; else echo "autonomy: ON (normal tiers apply)"; fi ;;
+  *) echo "usage: autonomy off|on|status" >&2; exit 2 ;;
+esac
