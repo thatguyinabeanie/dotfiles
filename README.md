@@ -61,6 +61,10 @@ lefthook run pre-commit --all-files   # same as: mise run lint
 The hooks run Vale, markdownlint, markdown link check, shellcheck, stylua, luacheck, yamllint,
 gitleaks, and a spell-list sorter. They are defined in `.lefthook.yml`.
 
+Before every push, a pre-push hook (`.scripts/hooks/pre-push-denylist.sh`) blocks work-specific
+names, because this repo is public. The patterns are one regex per line in the local, uncommitted
+file `~/.config/assistant/push-denylist.txt`. If that file is missing, the hook warns and passes.
+
 ## Where things are
 
 | Path                   | What it holds                                       |

@@ -33,6 +33,11 @@ pre-commit:
 
 pre-push:
   commands:
+    # Public repo: block work-specific names. Patterns live in a local, uncommitted file
+    # (~/.config/assistant/push-denylist.txt); the script itself contains none.
+    denylist:
+      run: .scripts/hooks/pre-push-denylist.sh {1} {2}
+      use_stdin: true
     gitleaks:
       run: gitleaks detect --no-banner --log-level=error --baseline-path=.gitleaks-baseline.json
 
