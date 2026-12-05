@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""brain-gate: pre-commit gate for work cards in the personal vault. Python standard library only, no AI.
+
+Usage: brain-gate --hook          check the staged files (what the vault pre-commit hook runs)
+       brain-gate --tree DIR      check every file under DIR/work/ in the working tree (read-only)
+
+--hook must run inside the repo being committed. It reads the staged blobs (`git show :path`), not the
+working tree, because the commit is made from the index. It only looks at paths under work/, so a
+commit with no work/ files always passes.
+
+The rules are in ~/.local/lib/brain_cards.py (next to this script's ../lib when run from the chezmoi
+source). Detail terms come from LEAK_WORDS in the local brains config; without that config only that
+one check is skipped and the structural checks still run.
+
+Exit codes: 0 ok, 1 refused (the reasons are printed to stderr), 2 usage error or the gate itself
+crashed. The installed hook shim treats 2 as "refuse only when work/ files are staged", so a broken
+gate never stops personal commits.
+"""
+import os
+import subprocess
+import sys
+
+_HERE = os.path.dirname(os.path.realpath(__file__))
+# Installed: ~/.local/bin/brain-gate and ~/.local/lib. From the chezmoi source: dot_local/bin and dot_local/lib.
+for _lib in (os.path.join(_HERE, "..", "lib"), os.path.expanduser("~/.local/lib")):
+    if os.path.isfile(os.path.join(_lib, "brain_cards.py")):
+        sys.path.insert(0, os.path.normpath(_lib))
+        break
+import brain_cards  # noqa: E402
+import brains_conf  # noqa: E402
+
+
+def git_bytes(*args):
+    return subprocess.run(["git", *args], check=True, capture_output=True).stdout
+
+
+def staged_work_paths():
+    """Added, copied, modified and renamed paths under work/ in the index."""
+    raw = git_bytes("diff", "--cached", "--name-only", "--diff-filter=ACMR", "-z", "--", "work")
+    return [p.decode("utf-8", "surrogateescape") for p in raw.split(b"\0") if p]
+
+
+def check_staged(terms):
+    problems = {}
+    for rel in staged_work_paths():
+        text = ""
+        if rel.endswith(".md"):
+            text = git_bytes("show", f":{rel}").decode("utf-8", "replace")
+        found = brain_cards.check_file(rel, text, terms)
+        if found:
+            problems[rel] = found
+    return problems
+
+
+def report(problems):
+    print("brain-gate: commit refused. Work cards must be surface-only cards (plan sections 1.2 and 3.3).", file=sys.stderr)
+    for rel, found in sorted(problems.items()):
+        print(f"  {rel}", file=sys.stderr)
+        for p in found:
+            print(f"    - {p}", file=sys.stderr)
+    print("Fix the card, or leave detail in its source. Never use --no-verify for work/ files.", file=sys.stderr)
+
+
+def main(argv):
+    terms = brain_cards.detail_terms(brains_conf.load())
+    if len(argv) == 2 and argv[1] == "--hook":
+        problems = check_staged(terms)
+    elif len(argv) == 3 and argv[1] == "--tree":
+        problems = brain_cards.check_tree(os.path.expanduser(argv[2]), terms)
+    else:
+        print(__doc__.split("\n\n")[0], file=sys.stderr)
+        return 2
+    if problems:
+        report(problems)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv))
+    except SystemExit:
+        raise
+    except Exception as e:  # the shim decides what a crash means
+        print(f"brain-gate: crashed ({type(e).__name__}: {e})", file=sys.stderr)
+        sys.exit(2)
