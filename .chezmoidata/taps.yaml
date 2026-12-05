@@ -15,3 +15,15 @@ homebrew_taps:
     description: "Charmbracelet CLI tools (mods, glow, etc.)"
   - name: vjeantet/tap
     description: "alerter: macOS alert dialogs with buttons (reminders engine)"
+
+# Narrow grants only: tapping a repository does not grant whole-tap trust.
+homebrew_trust:
+  formulae:
+    - atlassian/acli/acli
+    - charmbracelet/tap/mods
+    - hashicorp/tap/packer
+    - jesseduffield/lazydocker/lazydocker
+  casks:
+    - nikitabobko/tap/aerospace
+  commands:
+    - domt4/autoupdate/autoupdate

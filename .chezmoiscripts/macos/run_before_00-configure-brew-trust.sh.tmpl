@@ -1,0 +1,68 @@
+#!/bin/bash
+
+{{- if eq .chezmoi.os "darwin" }}
+set -euo pipefail
+{{ template "utilities/logging.sh.tmpl" }}
+
+{{- $trust := get . "homebrew_trust" | default dict }}
+formulae=(
+{{- range (get $trust "formulae" | default list) }}
+    {{ . | quote }}
+{{- end }}
+)
+casks=(
+{{- range (get $trust "casks" | default list) }}
+    {{ . | quote }}
+{{- end }}
+)
+commands=(
+{{- range (get $trust "commands" | default list) }}
+    {{ . | quote }}
+{{- end }}
+)
+
+total=$((${#formulae[@]} + ${#casks[@]} + ${#commands[@]}))
+if [[ "$total" -eq 0 ]]; then
+    log_detail "No managed Homebrew trust grants configured"
+    exit 0
+fi
+
+{{ template "brew/ensure-brew.sh.tmpl" }}
+
+# Match the managed shell, even when chezmoi runs without its environment.
+{{- $shared := include ".chezmoidata/shared.yaml" | fromYaml }}
+export XDG_CONFIG_HOME="{{ $shared.env_shared.path_variables.XDG_CONFIG_HOME.base }}/{{ $shared.env_shared.path_variables.XDG_CONFIG_HOME.path }}"
+
+# Older Homebrew versions do not provide trust. Actual grant failures stay fatal.
+if ! brew trust --help >> "$LOG_FILE" 2>&1; then
+    log_warning "Homebrew trust is unavailable; skipping managed trust grants"
+    log_to_file "WARNING: Homebrew trust is unavailable; skipping managed trust grants"
+    exit 0
+fi
+
+grant_brew_trust() {
+    local type="$1"
+    shift
+    [[ "$#" -gt 0 ]] || return 0
+
+    local exit_code=0
+    brew trust "$type" "$@" >> "$LOG_FILE" 2>&1 || exit_code=$?
+    if [[ "$exit_code" -ne 0 ]]; then
+        log_error "Failed to configure Homebrew trust ($type). See $LOG_FILE for details."
+        exit "$exit_code"
+    fi
+}
+
+# Bash 3.2 treats empty arrays as unset under nounset; expand only nonempty groups.
+if [[ ${#formulae[@]} -gt 0 ]]; then
+    grant_brew_trust --formula "${formulae[@]}"
+fi
+if [[ ${#casks[@]} -gt 0 ]]; then
+    grant_brew_trust --cask "${casks[@]}"
+fi
+if [[ ${#commands[@]} -gt 0 ]]; then
+    grant_brew_trust --command "${commands[@]}"
+fi
+
+log_summary "✓ Ensured $total managed Homebrew trust grants"
+{{- end }}

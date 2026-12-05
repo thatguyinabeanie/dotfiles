@@ -214,6 +214,18 @@ Key query templates:
 and inlined into `common.sh` at render time) is what the group scripts call with the removal list. It skips packages that are not installed, logs to
 `$LOG_FILE`, and never aborts the calling script.
 
+### Homebrew Trust
+
+`homebrew_trust` in `.chezmoidata/taps.yaml` declares individual `formulae`, `casks`, and
+`commands` to trust; it does not grant trust to whole taps. Command grants are separate from
+package grants: `domt4/autoupdate/autoupdate` permits the tapped `brew autoupdate` command.
+
+On macOS, `.chezmoiscripts/macos/run_before_00-configure-brew-trust.sh.tmpl` restores these grants
+on every apply, before `dots-install` runs. It sets the managed shell's `XDG_CONFIG_HOME`
+(`$HOME/.config`), so Homebrew stores trust in `$HOME/.config/homebrew/trust.json`. Existing trust
+is left intact, and removing a declaration does not revoke a grant. Homebrew versions without
+`brew trust` warn and skip; a failed grant stops the apply.
+
 ## Build and Test Commands
 
 ```bash
