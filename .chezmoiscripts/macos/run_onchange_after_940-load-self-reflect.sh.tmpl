@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+{{- if eq .chezmoi.os "darwin" }}
+# Load the self-reflect LaunchAgents (macOS only). Reruns when any plist changes.
+# daily plist hash: {{ include "Library/LaunchAgents/com.user.self-reflect.daily.plist.tmpl" | sha256sum }}
+# weekly plist hash: {{ include "Library/LaunchAgents/com.user.self-reflect.weekly.plist.tmpl" | sha256sum }}
+# monthly plist hash: {{ include "Library/LaunchAgents/com.user.self-reflect.monthly.plist.tmpl" | sha256sum }}
+set -euo pipefail
+
+agents="{{ .chezmoi.homeDir }}/Library/LaunchAgents"
+domain="gui/$(id -u)"
+
+mkdir -p "{{ .chezmoi.homeDir }}/.local/log" "{{ .chezmoi.homeDir }}/.local/state/self-reflect"
+
+# Retire the old single weekly job (replaced by com.user.self-reflect.weekly).
+launchctl bootout "$domain/com.user.self-reflect" 2>/dev/null || true
+rm -f "$agents/com.user.self-reflect.plist"
+
+for cadence in daily weekly monthly; do
+  label="com.user.self-reflect.${cadence}"
+  # bootout first so a changed schedule is picked up; ignore "not loaded".
+  launchctl bootout "$domain/$label" 2>/dev/null || true
+  launchctl bootstrap "$domain" "$agents/$label.plist"
+done
+echo "⏰ self-reflect scheduled (daily 5:30 PM weekdays, Fridays 4:00 PM, 1st of month 9:00 AM)"
+{{- end }}

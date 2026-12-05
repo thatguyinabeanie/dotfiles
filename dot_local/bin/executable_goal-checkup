@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# goal-checkup: weekly progress check on the goals listed in a notes file (macOS only).
+# Headless Claude reads Jira (read-only tools) and appends a dated entry to the note.
+#
+# Local settings (not in the dotfiles repo) go in ~/.config/goal-checkup/env, a shell
+# file that sets:
+#   GOAL_CHECKUP_NOTE     required, path of the goals note
+#   GOAL_CHECKUP_SITE     optional, Jira site host (otherwise the model finds it in the note)
+#   GOAL_CHECKUP_PROJECT  optional, Jira project key (same)
+# Environment variables override the file.
+#
+# The prompt lives in ~/.config/goal-checkup/prompt.md and stays generic: the goals
+# themselves are read from the note at runtime.
+set -Eeuo pipefail
+
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/goal-checkup"
+# Keep any values already in the environment ahead of the file's.
+_env_note="${GOAL_CHECKUP_NOTE:-}"; _env_site="${GOAL_CHECKUP_SITE:-}"; _env_project="${GOAL_CHECKUP_PROJECT:-}"
+# shellcheck disable=SC1091  # local file, may not exist
+[ -f "$CONFIG_DIR/env" ] && . "$CONFIG_DIR/env"
+NOTE="${_env_note:-${GOAL_CHECKUP_NOTE:-}}"
+SITE="${_env_site:-${GOAL_CHECKUP_SITE:-}}"
+PROJECT="${_env_project:-${GOAL_CHECKUP_PROJECT:-}}"
+PROMPT_FILE="$CONFIG_DIR/prompt.md"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/goal-checkup"
+
+log() { printf '%s goal-checkup: %s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$*"; }
+notify() {
+  # Text is passed as argv so quotes in messages cannot break the AppleScript.
+  osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "Goal check-up"' -e 'end run' -- "$1" || true
+}
+
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/goal-checkup-XXXXXX")
+trap 'rm -rf "$TMP"' EXIT
+trap 'log "ERROR: failed at line $LINENO"; notify "Run failed, see ~/.local/log/goal-checkup.log"' ERR
+
+[ -n "$NOTE" ] || { log "ERROR: GOAL_CHECKUP_NOTE not set (see ${CONFIG_DIR}/env)"; notify "Note path not configured, see log"; exit 1; }
+[ -f "$NOTE" ] || { log "ERROR: note not found: $NOTE"; notify "Goals note not found, see log"; exit 1; }
+[ -f "$PROMPT_FILE" ] || { log "ERROR: prompt not found: $PROMPT_FILE"; notify "Prompt not found, see log"; exit 1; }
+
+# Entry heading date: the Monday of the current week, so reruns in the same week replace it.
+DOW=$(date +%u)
+WEEK_OF=$(date -v-"$((DOW - 1))"d +%m/%d/%Y)
+TODAY=$(date +%m/%d/%Y)
+log "start; week of ${WEEK_OF}"
+
+# Keep a copy outside the note's folder for recovery; never run git in the notes repo.
+mkdir -p "$STATE_DIR"
+cp "$NOTE" "${STATE_DIR}/note-before.md"
+cp "$NOTE" "$TMP/note-before.md"
+
+PROMPT="$(cat "$PROMPT_FILE")
+
+## Run inputs
+
+- Goals note: ${NOTE}
+- Today: ${TODAY}
+- Entry heading: ### Week of ${WEEK_OF}
+- Jira site: ${SITE:-(not configured; find it in the note)}
+- Jira project: ${PROJECT:-(not configured; find it in the note)}"
+
+# Tool allowlist: read-only Jira tools, Read of the note, Edit of the note only.
+# Jira write tools are also listed as disallowed as a second guard.
+# --no-session-persistence keeps this job's transcript out of other digests.
+ATLASSIAN=mcp__claude_ai_Atlassian_MCP
+cd "$STATE_DIR"
+claude -p \
+  --model sonnet \
+  --no-session-persistence \
+  --add-dir "$(dirname "$NOTE")" \
+  --allowedTools "${ATLASSIAN}__getJiraIssue,${ATLASSIAN}__searchJiraIssuesUsingJql,${ATLASSIAN}__getAccessibleAtlassianResources,Read(/${NOTE}),Edit(/${NOTE})" \
+  --disallowedTools "${ATLASSIAN}__createJiraIssue,${ATLASSIAN}__editJiraIssue,${ATLASSIAN}__addOrEditJiraIssueComment,${ATLASSIAN}__transitionJiraIssue,${ATLASSIAN}__executeWrite,${ATLASSIAN}__executeDestructive" \
+  -- "$PROMPT" > "$TMP/claude-out.txt" 2> "$TMP/claude-err.txt" || {
+    log "ERROR: claude exited non-zero: $(head -c 400 "$TMP/claude-err.txt" | tr '\n' ' ')"
+    notify "Claude step failed, see ~/.local/log/goal-checkup.log"
+    exit 1
+  }
+
+# Sanity checks: the entry exists, and the note was not truncated.
+if ! grep -qF "### Week of ${WEEK_OF}" "$NOTE"; then
+  log "ERROR: no entry for ${WEEK_OF} in the note: $(head -c 400 "$TMP/claude-out.txt" | tr '\n' ' ')"
+  notify "No entry was written, see ~/.local/log/goal-checkup.log"
+  exit 1
+fi
+before_lines=$(wc -l < "$TMP/note-before.md")
+after_lines=$(wc -l < "$NOTE")
+if [ "$after_lines" -lt "$before_lines" ]; then
+  # Replacing a same-week entry can shrink the file a little; a big drop means damage.
+  if [ $((before_lines - after_lines)) -gt 15 ]; then
+    log "ERROR: note shrank from ${before_lines} to ${after_lines} lines; backup at ${STATE_DIR}/note-before.md"
+    notify "Note shrank unexpectedly, backup kept. See log"
+    exit 1
+  fi
+fi
+
+log "done: $(head -c 600 "$TMP/claude-out.txt" | tr '\n' ' ')"
+notify "Entry added for week of ${WEEK_OF}"

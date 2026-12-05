@@ -1,0 +1,353 @@
+#!/usr/bin/env bash
+# self-reflect: daily, weekly, and monthly reflection on the user's own Claude Code
+# messages (macOS only). The cadences roll up to save tokens.
+#
+# Usage: self-reflect [daily|weekly|monthly] [--digest-only]
+#   no cadence     weekly (backward compatible)
+#   --digest-only  build and redact the transcript digest, print only counts, then exit
+#   SELF_REFLECT_DRY_RUN=1  print which inputs and counts would be used, skip Claude,
+#                           write nothing, and leave the last-run state alone
+#
+# Inputs per cadence:
+#   daily    redacted transcript digest since the last daily run
+#   weekly   daily notes in the window (falls back to the transcript digest if none)
+#   monthly  weekly notes in the window plus the review queue in Todo.md
+# All cadences also get a habits summary (no AI): window rows from habits-collect plus a
+# baseline (previous 28 days; all earlier history for monthly), so notes can compare
+# "this period vs your normal". Skipped quietly when habits-collect is not installed.
+#
+# Runs from launchd (see the com.user.self-reflect.* plists). Steps:
+#   1. read the cadence's last-run timestamp (defaults: 1 / 7 / 31 days ago)
+#   2. gather inputs (digest is built without AI, secrets redacted)
+#   3. run headless Claude (sonnet) with a narrow tool allowlist to write a note
+#      in the vault and queue proposals in Todo.md
+#   4. script-side check on Todo.md: drop duplicate titles and extra proposals
+#   5. notify, and record the run time only on success
+set -Eeuo pipefail
+
+CADENCE=weekly
+DIGEST_ONLY=0
+for arg in "$@"; do
+  case "$arg" in
+    daily|weekly|monthly) CADENCE="$arg" ;;
+    --digest-only) DIGEST_ONLY=1 ;;
+    *) echo "usage: self-reflect [daily|weekly|monthly] [--digest-only]" >&2; exit 2 ;;
+  esac
+done
+DRY_RUN="${SELF_REFLECT_DRY_RUN:-0}"
+
+case "$CADENCE" in
+  daily)   LABEL=Daily;   DEFAULT_BACK=-1d;  MAX_PROPOSALS=2 ;;
+  weekly)  LABEL=Weekly;  DEFAULT_BACK=-7d;  MAX_PROPOSALS=4 ;;
+  monthly) LABEL=Monthly; DEFAULT_BACK=-31d; MAX_PROPOSALS=3 ;;
+esac
+
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/self-reflect"
+LAST_RUN_FILE="${STATE_DIR}/last-run-${CADENCE}"
+VAULT="${OBSIDIAN_VAULT:-${XDG_DATA_HOME:-$HOME/.local/share}/obsidian}"
+REFLECTIONS_DIR="${VAULT}/03-areas/assistant/reflections"
+TODO="${VAULT}/Todo.md"
+MEMORY_INDEX="$HOME/.claude/projects/-Users-gmendoza-source/memory/MEMORY.md"
+PROMPT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/self-reflect"
+QUEUE_HEADING='## 🔔 Proposed reminders (review)'
+PROJECTS_DIR="$HOME/.claude/projects"
+MAX_CHARS=600
+
+log() { printf '%s self-reflect(%s): %s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$CADENCE" "$*"; }
+notify() {
+  # Text is passed as argv so quotes in messages cannot break the AppleScript.
+  osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "Self-reflection"' -e 'end run' -- "$1" || true
+}
+
+# ls is aliased to eza interactively and jq to jaq; scripts need explicit tools.
+JQ=$(command -v jq || command -v jaq || true)
+[ -n "$JQ" ] || { log "ERROR: neither jq nor jaq found on PATH"; exit 1; }
+
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/self-reflect-XXXXXX")
+trap 'rm -rf "$TMP"' EXIT
+trap 'log "ERROR: failed at line $LINENO"; notify "Run failed, see ~/.local/log/self-reflect.log"' ERR
+
+# Capture the start time now so messages written during the run are picked up next time.
+RUN_START=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+TODAY=$(date +%Y-%m-%d)
+mkdir -p "$STATE_DIR"
+# One-time migration: the old single state file was the weekly one.
+if [ "$CADENCE" = weekly ] && [ ! -e "$LAST_RUN_FILE" ] && [ -s "${STATE_DIR}/last-run" ]; then
+  mv "${STATE_DIR}/last-run" "$LAST_RUN_FILE"
+fi
+if [ -s "$LAST_RUN_FILE" ]; then
+  LAST_RUN=$(tr -d '[:space:]' < "$LAST_RUN_FILE")
+else
+  LAST_RUN=$(date -u -v"$DEFAULT_BACK" +%Y-%m-%dT%H:%M:%SZ)
+fi
+# Local calendar date of the window start, used to pick notes by their filename date.
+START_DATE=$(date -r "$(date -j -u -f %Y-%m-%dT%H:%M:%SZ "$LAST_RUN" +%s)" +%Y-%m-%d)
+log "start; last run ${LAST_RUN}; dry-run=${DRY_RUN}"
+
+# ---- 1. Inputs -------------------------------------------------------------
+# build_digest: user messages since LAST_RUN, redacted. Sets N_MSGS, N_PROJECTS, N_REDACTED.
+build_digest() {
+  # Timestamps in transcripts are UTC ISO strings, so string comparison is correct.
+  # Transcripts are modified only after their last message, so the mtime filter
+  # (with a 1-day margin for clock/rounding) never hides a newer message.
+  local MTIME_REF="$TMP/mtime-ref" FILES="$TMP/files.txt" RAW="$TMP/digest-raw.txt" f proj
+  touch -t "$(date -j -u -v-1d -f %Y-%m-%dT%H:%M:%SZ "$LAST_RUN" +%Y%m%d%H%M.%S)" "$MTIME_REF"
+  find "$PROJECTS_DIR" -mindepth 2 -maxdepth 2 -name '*.jsonl' -type f -newer "$MTIME_REF" > "$FILES"
+
+  : > "$RAW"
+  while IFS= read -r f; do
+    proj=$(basename "$(dirname "$f")")
+    # Human text only: string content, or text blocks. Tool results, sidechains,
+    # meta entries, and harness-injected tags (<system-reminder>, <command-...>, hook output) are dropped.
+    # shellcheck disable=SC2016  # jq program, not shell
+    "$JQ" -r --arg proj "$proj" --arg last "$LAST_RUN" --argjson max "$MAX_CHARS" '
+      select(.type == "user" and (.isSidechain | not) and (.isMeta | not) and (.timestamp > $last))
+      | (.message.content
+          | if type == "string" then .
+            elif type == "array" then [.[] | select(.type == "text") | .text] | join("\n")
+            else "" end) as $raw
+      | ($raw
+          | gsub("(?s)<system-reminder>.*?</system-reminder>"; "")
+          | gsub("(?s)<[a-z-]+-hook>.*?</[a-z-]+-hook>"; "")
+          | gsub("\\s+"; " ")
+          | sub("^ "; "") | sub(" $"; "")) as $t
+      | select(($t | length) > 0)
+      | select($t | test("^<(command-|local-command|task-notification|bash-|user-prompt-submit)") | not)
+      | select($t | test("^\\[Request interrupted") | not)
+      | "[\($proj) | \(.timestamp)] \($t | .[0:$max])"
+    ' "$f" >> "$RAW" 2>/dev/null || log "warn: could not parse $(basename "$f")"
+  done < "$FILES"
+
+  # Redact before any AI sees the text.
+  local REDACT_COUNT_FILE="$TMP/redactions"
+  perl -e '
+    my $n = 0;
+    sub r { $n++; return "[REDACTED]"; }
+    sub blob { my $t = shift; my $sl = () = $t =~ m{/}g; return $t if $sl > 2 || $t !~ /[A-Z]/ || $t !~ /[a-z]/ || $t !~ /[0-9]/; return r(); }
+    while (<STDIN>) {
+      # Leave the "[project | timestamp] " prefix alone; only the message text is redacted.
+      my $prefix = s/^(\[[^\]]*\] )// ? $1 : "";
+      s/-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(-----END [A-Z ]*PRIVATE KEY-----|$)/r()/ge;
+      s/\bAKIA[0-9A-Z]{16}\b/r()/ge;
+      s/\bsk-(?:ant-)?[A-Za-z0-9_\-]{16,}/r()/ge;
+      s/\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}/r()/ge;
+      s/\bgithub_pat_[A-Za-z0-9_]{20,}/r()/ge;
+      s/\bxox[abprs]-[A-Za-z0-9-]{10,}/r()/ge;
+      s/\beyJ[A-Za-z0-9_\-]{8,}(?:\.[A-Za-z0-9_\-]*)*/r()/ge;
+      s/\b((?:password|passwd|pwd|token|secret|api[_-]?key|apikey)\s*[=:]\s*)(?!\[REDACTED\])[^\s"\x27,;]+/$1 . r()/gie;
+      s/\b[A-Fa-f0-9]{32,}\b/r()/ge;
+      # Long base64-like blobs; skip file paths and plain words (need upper, lower, and a digit, under 3 slashes).
+      s/(?<![A-Za-z0-9+\/=_\-.~])([A-Za-z0-9+\/_\-]{32,}={0,2})(?![A-Za-z0-9+\/=_\-])/blob($1)/ge;
+      print $prefix, $_;
+    }
+    print STDERR $n;
+  ' < "$RAW" > "$DIGEST" 2> "$REDACT_COUNT_FILE"
+
+  N_MSGS=$(wc -l < "$DIGEST" | tr -d ' ')
+  N_PROJECTS=$(sed -E 's/^\[([^ ]+) \| .*/\1/' "$DIGEST" | sort -u | grep -c . || true)
+  N_REDACTED=$(cat "$REDACT_COUNT_FILE")
+  log "digest: ${N_MSGS} messages, ${N_PROJECTS} projects, ${N_REDACTED} redactions"
+}
+
+# collect_notes DIR: concatenate notes in DIR whose filename date is in [START_DATE, TODAY].
+# Sets N_NOTES and NOTE_NAMES (space-separated basenames).
+collect_notes() {
+  local dir="$1" f b d
+  : > "$INPUT"
+  N_NOTES=0
+  NOTE_NAMES=""
+  for f in "$dir"/*.md; do
+    [ -f "$f" ] || continue
+    b=$(basename "$f")
+    d="${b:0:10}"
+    [[ "$d" < "$START_DATE" ]] && continue
+    [[ "$d" > "$TODAY" ]] && continue
+    { printf '=== %s ===\n' "$b"; cat "$f"; printf '\n'; } >> "$INPUT"
+    N_NOTES=$((N_NOTES + 1))
+    NOTE_NAMES="${NOTE_NAMES:+$NOTE_NAMES, }\"$b\""
+  done
+}
+
+DIGEST="$TMP/digest.txt"
+INPUT="$TMP/input.txt"
+QUEUE="$TMP/review-queue.txt"
+N_MSGS=0; N_PROJECTS=0; N_REDACTED=0; N_NOTES=0; NOTE_NAMES=""
+INPUT_KIND=""   # human-readable description for the prompt
+INPUT_FILE=""   # file Claude reads
+INPUT_UNITS=0   # messages or notes; zero means nothing to reflect on
+
+case "$CADENCE" in
+  daily)
+    build_digest
+    INPUT_KIND="redacted transcript digest, ${N_MSGS} messages across ${N_PROJECTS} projects"
+    INPUT_FILE="$DIGEST"; INPUT_UNITS="$N_MSGS"
+    ;;
+  weekly)
+    collect_notes "${REFLECTIONS_DIR}/daily"
+    if [ "$N_NOTES" -gt 0 ]; then
+      INPUT_KIND="${N_NOTES} daily reflection notes (concatenated, oldest first)"
+      INPUT_FILE="$INPUT"; INPUT_UNITS="$N_NOTES"
+      log "using ${N_NOTES} daily notes"
+    else
+      log "no daily notes in window; falling back to transcript digest"
+      build_digest
+      INPUT_KIND="redacted transcript digest (no daily notes existed), ${N_MSGS} messages across ${N_PROJECTS} projects"
+      INPUT_FILE="$DIGEST"; INPUT_UNITS="$N_MSGS"
+    fi
+    ;;
+  monthly)
+    collect_notes "${REFLECTIONS_DIR}/weekly"
+    INPUT_KIND="${N_NOTES} weekly reflection notes (concatenated, oldest first)"
+    INPUT_FILE="$INPUT"; INPUT_UNITS="$N_NOTES"
+    ;;
+esac
+
+# Monthly also reads the current review queue so it can flag stale or duplicate items.
+N_QUEUE=0
+if [ "$CADENCE" = monthly ]; then
+  awk -v h="$QUEUE_HEADING" '$0 == h {on=1; next} /^## / {on=0} on && /^- \[/' "$TODO" > "$QUEUE"
+  N_QUEUE=$(wc -l < "$QUEUE" | tr -d ' ')
+  log "review queue: ${N_QUEUE} items"
+fi
+
+# ---- Habits feed (no AI) ---------------------------------------------------
+# Refresh the private daily.csv, then write a text summary (window rows + baseline medians)
+# for Claude to read. Collection never blocks the reflection: failures only log a warning.
+HABITS_BIN=$(command -v habits-collect || true)
+HABITS_FILE="$TMP/habits.txt"
+N_HABITS=0
+: > "$HABITS_FILE"
+case "$CADENCE" in
+  daily)   HABITS_DAYS=2;  HABITS_BASELINE=28 ;;
+  weekly)  HABITS_DAYS=8;  HABITS_BASELINE=28 ;;
+  monthly) HABITS_DAYS=32; HABITS_BASELINE=all ;;
+esac
+if [ -n "$HABITS_BIN" ]; then
+  # A dry run writes nothing, so it reads the existing feed without refreshing it.
+  if [ "$DRY_RUN" != 1 ]; then
+    "$HABITS_BIN" --backfill "$HABITS_DAYS" > /dev/null 2>&1 || log "warn: habits-collect failed; using the existing feed"
+  fi
+  "$HABITS_BIN" --summary "$START_DATE" "$TODAY" --baseline "$HABITS_BASELINE" > "$HABITS_FILE" 2>/dev/null || : > "$HABITS_FILE"
+  N_HABITS=$(awk '/^## Window/{on=1; next} /^## /{on=0} on && /^[A-Za-z][a-z][a-z],/' "$HABITS_FILE" | wc -l | tr -d ' ')
+  log "habits: ${N_HABITS} window rows, baseline ${HABITS_BASELINE}"
+fi
+
+if [ "$DIGEST_ONLY" = 1 ]; then
+  echo "messages=${N_MSGS} projects=${N_PROJECTS} redactions=${N_REDACTED}"
+  exit 0
+fi
+
+if [ "$DRY_RUN" = 1 ]; then
+  echo "dry-run cadence=${CADENCE} window_start=${START_DATE} input=\"${INPUT_KIND}\" units=${INPUT_UNITS} queue_items=${N_QUEUE} max_proposals=${MAX_PROPOSALS}"
+  [ -n "$NOTE_NAMES" ] && echo "note files: ${NOTE_NAMES}"
+  echo "habits: window_rows=${N_HABITS} baseline=${HABITS_BASELINE} file_lines=$(wc -l < "$HABITS_FILE" | tr -d ' ')"
+  [ -s "$HABITS_FILE" ] && sed 's/^/  | /' "$HABITS_FILE"
+  echo "dry-run: skipping Claude call, no state or files written"
+  exit 0
+fi
+
+# ---- 2. Empty input --------------------------------------------------------
+if [ "$INPUT_UNITS" -eq 0 ]; then
+  echo "$RUN_START" > "$LAST_RUN_FILE"
+  notify "Nothing new for the ${CADENCE} reflection."
+  log "empty input; recorded run time"
+  exit 0
+fi
+
+# ---- 3. Headless Claude ----------------------------------------------------
+case "$CADENCE" in
+  daily)   NOTE_DIR="${REFLECTIONS_DIR}/daily";   NOTE_NAME="${TODAY} Daily reflection" ;;
+  weekly)  NOTE_DIR="${REFLECTIONS_DIR}/weekly";  NOTE_NAME="${TODAY} Weekly reflection" ;;
+  monthly) NOTE_DIR="${REFLECTIONS_DIR}/monthly"; NOTE_NAME="$(date -v1d -v-1m +%Y-%m) Monthly reflection" ;;  # named for the month covered
+esac
+NOTE="${NOTE_DIR}/${NOTE_NAME}.md"
+mkdir -p "$NOTE_DIR"
+
+PROMPT="$(cat "${PROMPT_DIR}/prompt.md")
+
+$(cat "${PROMPT_DIR}/prompt-${CADENCE}.md")
+
+## Run details
+- Cadence: ${CADENCE}
+- Input file: ${INPUT_FILE} (${INPUT_KIND})
+- Window: ${START_DATE} to ${TODAY} (US dates: local calendar days)
+- Today: ${TODAY}
+- Note path (write here, overwrite if present): ${NOTE}
+- Todo file: ${TODO}
+- Memory index: ${MEMORY_INDEX}
+- Max new Todo proposals: ${MAX_PROPOSALS}"
+if [ "$N_HABITS" -gt 0 ]; then
+  PROMPT="${PROMPT}
+- Habits file (daily habits rows for the window plus a baseline, ${N_HABITS} window rows): ${HABITS_FILE}"
+fi
+if [ "$CADENCE" = monthly ]; then
+  PROMPT="${PROMPT}
+- Review queue file (current items from Todo.md, ${N_QUEUE} lines): ${QUEUE}"
+fi
+
+# Snapshot Todo.md so step 4 can tell which lines Claude added.
+cp "$TODO" "$TMP/todo-before.md"
+
+# Narrow tools: read anywhere reachable, write only the note folder, edit only Todo.md.
+# --no-session-persistence keeps this job's own transcript out of the next digest.
+cd "$VAULT"
+claude -p \
+  --model sonnet \
+  --no-session-persistence \
+  --add-dir "$VAULT" \
+  --add-dir "$TMP" \
+  --add-dir "$HOME/.claude/skills" \
+  --allowedTools "Read" "Write(~/.local/share/obsidian/03-areas/assistant/reflections/**)" "Edit(~/.local/share/obsidian/Todo.md)" \
+  -- "$PROMPT" > "$TMP/claude-out.txt" 2> "$TMP/claude-err.txt" || {
+    log "ERROR: claude exited non-zero: $(head -c 400 "$TMP/claude-err.txt" | tr '\n' ' ')"
+    notify "Claude step failed, see ~/.local/log/self-reflect.log"
+    exit 1
+  }
+
+if [ ! -s "$NOTE" ]; then
+  log "ERROR: claude finished but no note at ${NOTE}: $(head -c 400 "$TMP/claude-out.txt" | tr '\n' ' ')"
+  notify "No note was written, see ~/.local/log/self-reflect.log"
+  exit 1
+fi
+log "claude: $(head -c 300 "$TMP/claude-out.txt" | tr '\n' ' ')"
+
+# ---- 4. Script-side Todo check ---------------------------------------------
+# Compare Todo.md to the snapshot. A new "- [ ] **Title.**" line is dropped when its
+# title (case-insensitive) already exists on any list item before the run, or was
+# already added in this run, or when it is past the cadence's proposal cap.
+# Existing lines are never touched. The pre-run copy is kept for recovery.
+if ! cmp -s "$TMP/todo-before.md" "$TODO"; then
+  perl -e '
+    my ($before, $after, $cap) = @ARGV;
+    open(my $b, "<", $before) or die; my (%line, %title);
+    while (<$b>) { chomp; $line{$_}++; $title{lc $1} = 1 if /^\s*- \[[ xX]\] \*\*(.+?)\*\*/; }
+    open(my $a, "<", $after) or die; my (@out, @kept); my $dropped = 0;
+    while (<$a>) {
+      my $l = $_; chomp(my $c = $l);
+      if ($line{$c}) { $line{$c}--; push @out, $l; next; }
+      if ($c =~ /^\s*- \[ \] \*\*(.+?)\*\*/) {
+        my $t = $1;
+        if ($title{lc $t} || @kept >= $cap) { $dropped++; next; }
+        $title{lc $t} = 1; push @kept, $t;
+      }
+      push @out, $l;
+    }
+    open(my $o, ">", "$after.new") or die; print $o @out; close $o;
+    print "DROPPED\t$dropped\n"; print "KEPT\t$_\n" for @kept;
+  ' "$TMP/todo-before.md" "$TODO" "$MAX_PROPOSALS" > "$TMP/dedup.txt"
+  # Perl wrote to "$TODO.new"; only swap it in when something was dropped.
+  if grep -q $'^DROPPED\t[1-9]' "$TMP/dedup.txt"; then
+    mkdir -p "$STATE_DIR"
+    cp "$TMP/todo-before.md" "${STATE_DIR}/todo-before-${CADENCE}.md"
+    cat "$TODO.new" > "$TODO"
+  fi
+  rm -f "$TODO.new"
+  log "todo check: $(grep '^DROPPED' "$TMP/dedup.txt" | cut -f2) dropped; added titles: $(grep '^KEPT' "$TMP/dedup.txt" | cut -f2 | paste -sd'|' -)"
+else
+  log "todo check: no changes to Todo.md"
+fi
+
+# ---- 5. Notify and record --------------------------------------------------
+notify "${LABEL} reflection is ready: ${NOTE_NAME}. Review proposals in Todo."
+echo "$RUN_START" > "$LAST_RUN_FILE"
+log "done; recorded ${RUN_START}"

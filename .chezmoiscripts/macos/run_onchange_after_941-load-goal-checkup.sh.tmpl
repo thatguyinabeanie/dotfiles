@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+{{- if eq .chezmoi.os "darwin" }}
+# Load the goal-checkup LaunchAgent (macOS only). Reruns when the plist changes.
+# plist hash: {{ include "Library/LaunchAgents/com.user.goal-checkup.plist.tmpl" | sha256sum }}
+set -euo pipefail
+
+plist="{{ .chezmoi.homeDir }}/Library/LaunchAgents/com.user.goal-checkup.plist"
+domain="gui/$(id -u)"
+
+mkdir -p "{{ .chezmoi.homeDir }}/.local/log" "{{ .chezmoi.homeDir }}/.local/state/goal-checkup"
+# bootout first so a changed schedule is picked up; ignore "not loaded".
+launchctl bootout "$domain/com.user.goal-checkup" 2>/dev/null || true
+launchctl bootstrap "$domain" "$plist"
+echo "⏰ goal-checkup scheduled (Fridays at 3:30 PM)"
+{{- end }}
