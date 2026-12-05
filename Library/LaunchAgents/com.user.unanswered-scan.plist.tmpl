@@ -1,0 +1,38 @@
+{{- /* Work machines only: renders to an empty file elsewhere, and chezmoi does not create empty files.
+       The script repeats the guard (brain-backup env, vacation flag, reminders pause flag, work window). */ -}}
+{{- if eq .WORK_ENVIRONMENT true -}}
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.user.unanswered-scan</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>{{ .chezmoi.homeDir }}/.local/bin/unanswered-scan</string>
+        <string>--notify</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>HOME</key>
+        <string>{{ .chezmoi.homeDir }}</string>
+        <!-- python3 comes from the mise shims; claude is in .local/bin or homebrew. Same PATH as brain-backup. -->
+        <key>PATH</key>
+        <string>{{ .chezmoi.homeDir }}/.local/bin:{{ .chezmoi.homeDir }}/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    </dict>
+    <!-- Every 30 minutes, at :15 and :45 so it never starts together with brain-backup (minute 0).
+         The script decides whether it is inside the work window; outside it, it exits at once. -->
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict><key>Minute</key><integer>15</integer></dict>
+        <dict><key>Minute</key><integer>45</integer></dict>
+    </array>
+    <key>StandardOutPath</key>
+    <string>{{ .chezmoi.homeDir }}/.local/log/unanswered-scan.launchd.log</string>
+    <key>StandardErrorPath</key>
+    <string>{{ .chezmoi.homeDir }}/.local/log/unanswered-scan.launchd.log</string>
+    <key>RunAtLoad</key>
+    <false/>
+</dict>
+</plist>
+{{- end }}
