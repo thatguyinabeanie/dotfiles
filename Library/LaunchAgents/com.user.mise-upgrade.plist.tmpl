@@ -6,9 +6,9 @@
     <string>com.user.mise-upgrade</string>
     <key>ProgramArguments</key>
     <array>
-        <string>{{ .chezmoi.homeDir }}/.local/bin/mise</string>
-        <string>upgrade</string>
-        <string>--yes</string>
+        <string>{{ .chezmoi.homeDir }}/.local/bin/job-catchup</string>
+        <string>exec</string>
+        <string>mise-upgrade</string>
     </array>
     <key>EnvironmentVariables</key>
     <dict>

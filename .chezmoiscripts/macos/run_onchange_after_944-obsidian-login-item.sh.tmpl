@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+{{- if eq .chezmoi.os "darwin" }}
+# Make Obsidian open at login (macOS Login Item), so it is running at the start of every day.
+# Idempotent: does nothing if the item already exists. Reruns when Obsidian.app is installed or removed.
+# installed: {{ stat "/Applications/Obsidian.app" | not | not }}
+set -euo pipefail
+
+app="/Applications/Obsidian.app"
+if [ ! -d "$app" ]; then
+  echo "⏭️  Obsidian not installed, skipping login item"
+  exit 0
+fi
+
+# hidden:true keeps the login launch from stealing focus.
+osascript - "$app" <<'APPLESCRIPT'
+on run argv
+  set appPath to item 1 of argv
+  tell application "System Events"
+    if not (exists login item "Obsidian") then
+      make login item at end with properties {path:appPath, hidden:true, name:"Obsidian"}
+    end if
+  end tell
+end run
+APPLESCRIPT
+echo "🚪 Obsidian is a login item"
+{{- end }}

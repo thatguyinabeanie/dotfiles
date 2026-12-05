@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# job-catchup: make scheduled jobs run at least once after the Mac was off (macOS).
+#
+# Why: launchd runs a StartCalendarInterval job it slept through when the Mac wakes (coalesced into
+# one run), but a time that passes while the Mac is powered off is not replayed
+# (man launchd.plist, StartCalendarInterval; the powered-off half is our reading of it, not stated).
+#
+# Usage:
+#   job-catchup exec <name>   run the job from the table, under a lock, and stamp success. Job plists call this.
+#   job-catchup check         for every job whose last scheduled time is newer than its stamp, run it once.
+#                             Run from com.user.job-catchup at login and hourly.
+#   job-catchup status        show each job's stamp and last scheduled time
+# Stamps: ~/.local/state/assistant/last-success/<name> (epoch seconds). A job with no stamp yet is
+# seeded with "now" and not run, so installing this does not trigger a burst of runs.
+set -u
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/assistant/catchup.conf"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/assistant"
+STAMPS="$STATE/last-success"
+LOG="$STATE/job-catchup.log"
+mkdir -p "$STAMPS"
+
+log() { printf '%s job-catchup: %s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$*" >> "$LOG"; }
+
+# Print the table row for a job name, or fail.
+row() { grep -v '^[[:space:]]*#' "$CONF" | grep -E "^$1\|" | head -1; }
+
+# Does day $1 (1-7) match the spec $2 ("*", "1-5", "1,3")?
+dow_match() {
+  [ "$2" = "*" ] && return 0
+  local part
+  for part in ${2//,/ }; do
+    case "$part" in
+      *-*) [ "$1" -ge "${part%-*}" ] && [ "$1" -le "${part#*-}" ] && return 0 ;;
+      *) [ "$1" -eq "$part" ] && return 0 ;;
+    esac
+  done
+  return 1
+}
+
+# Epoch of the most recent scheduled time <= now for weekdays $1, HH:MM $2, day-of-month $3. Looks back 40 days.
+last_scheduled() {
+  local now back d dow dom cand
+  now=$(date +%s)
+  for back in $(seq 0 40); do
+    d=$(date -v-"${back}"d +%Y-%m-%d)
+    dow=$(date -v-"${back}"d +%u)
+    dom=$(date -v-"${back}"d +%-d)
+    dow_match "$dow" "$1" || continue
+    [ "$3" = "*" ] || [ "$dom" -eq "$3" ] || continue
+    cand=$(date -j -f '%Y-%m-%d %H:%M' "$d $2" +%s)
+    [ "$cand" -le "$now" ] && { echo "$cand"; return 0; }
+  done
+  return 1
+}
+
+run_job() { # name command  -> runs under a lock, stamps on exit 0
+  local name="$1" cmd="$2" lock="$STATE/lock-$1" start rc
+  if ! mkdir "$lock" 2>/dev/null; then
+    # A lock older than 2 hours is a crashed run; otherwise another run is in progress.
+    if [ -n "$(find "$lock" -maxdepth 0 -mmin +120 2>/dev/null)" ]; then rm -rf "$lock"; mkdir "$lock" || return 0
+    else log "$name: already running, skipped"; return 0; fi
+  fi
+  start=$(date +%s)
+  eval "$cmd"; rc=$?
+  rmdir "$lock" 2>/dev/null
+  if [ "$rc" -eq 0 ]; then echo "$start" > "$STAMPS/$name"; log "$name: ok, stamped"; else log "$name: FAILED exit $rc, not stamped"; fi
+  return "$rc"
+}
+
+case "${1:-}" in
+  exec)
+    r=$(row "${2:?name}") || true; [ -n "$r" ] || { log "exec: unknown job $2"; exit 2; }
+    run_job "$2" "$(printf '%s' "$r" | cut -d'|' -f5- | sed "s|\$HOME|$HOME|g")"
+    ;;
+  check|status)
+    grep -v '^[[:space:]]*#' "$CONF" | grep -v '^[[:space:]]*$' | while IFS='|' read -r name days hm dom cmd; do
+      sched=$(last_scheduled "$days" "$hm" "$dom") || { log "$name: no schedule match in 40 days"; continue; }
+      if [ -s "$STAMPS/$name" ]; then stamp=$(tr -d '[:space:]' < "$STAMPS/$name"); else stamp=""; fi
+      if [ "$1" = status ]; then
+        printf '%-20s last scheduled %s  stamp %s\n' "$name" "$(date -r "$sched" +%m/%d/%Y\ %H:%M)" "${stamp:+$(date -r "$stamp" +%m/%d/%Y\ %H:%M)}"
+        continue
+      fi
+      if [ -z "$stamp" ]; then echo "$(date +%s)" > "$STAMPS/$name"; log "$name: no stamp, seeded with now"; continue; fi
+      if [ "$stamp" -lt "$sched" ]; then
+        log "$name: missed (scheduled $(date -r "$sched" +%m/%d/%Y\ %H:%M), last success $(date -r "$stamp" +%m/%d/%Y\ %H:%M)); catching up"
+        run_job "$name" "$(printf '%s' "$cmd" | sed "s|\$HOME|$HOME|g")"
+      fi
+    done
+    ;;
+  *) echo "usage: job-catchup exec <name> | check | status" >&2; exit 2 ;;
+esac

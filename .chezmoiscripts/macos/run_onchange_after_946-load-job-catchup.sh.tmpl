@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+{{- if eq .chezmoi.os "darwin" }}
+# Load the job-catchup LaunchAgent and reload mise-upgrade, whose plist now runs through job-catchup
+# (mise-upgrade is otherwise loaded once by run_once_before-20-install-mise). Reruns when a plist or the job table changes.
+# catchup plist hash: {{ include "Library/LaunchAgents/com.user.job-catchup.plist.tmpl" | sha256sum }}
+# mise-upgrade plist hash: {{ include "Library/LaunchAgents/com.user.mise-upgrade.plist.tmpl" | sha256sum }}
+# job table hash: {{ include "dot_config/assistant/catchup.conf" | sha256sum }}
+set -euo pipefail
+
+agents="{{ .chezmoi.homeDir }}/Library/LaunchAgents"
+domain="gui/$(id -u)"
+
+mkdir -p "{{ .chezmoi.homeDir }}/.local/log" "{{ .chezmoi.homeDir }}/.local/state/assistant"
+for label in com.user.job-catchup com.user.mise-upgrade; do
+  launchctl bootout "$domain/$label" 2>/dev/null || true
+  launchctl bootstrap "$domain" "$agents/$label.plist"
+done
+echo "⏰ job-catchup scheduled (at login and hourly); mise-upgrade reloaded"
+{{- end }}

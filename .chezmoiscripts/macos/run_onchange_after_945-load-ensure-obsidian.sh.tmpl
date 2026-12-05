@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+{{- if eq .chezmoi.os "darwin" }}
+# Load the ensure-obsidian LaunchAgent. Reruns when the plist changes.
+# plist hash: {{ include "Library/LaunchAgents/com.user.ensure-obsidian.plist.tmpl" | sha256sum }}
+set -euo pipefail
+
+plist="{{ .chezmoi.homeDir }}/Library/LaunchAgents/com.user.ensure-obsidian.plist"
+domain="gui/$(id -u)"
+
+mkdir -p "{{ .chezmoi.homeDir }}/.local/state/assistant"
+launchctl bootout "$domain/com.user.ensure-obsidian" 2>/dev/null || true
+launchctl bootstrap "$domain" "$plist"
+echo "⏰ ensure-obsidian scheduled (daily 9:30 AM and at login)"
+{{- end }}

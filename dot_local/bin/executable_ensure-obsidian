@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# ensure-obsidian: open Obsidian if it is not running (macOS). No AI, no focus steal.
+# Why this exists next to the Login Item: the Mac stays logged in for weeks (uptime was 16 days
+# on 12/05/2026), so the Login Item rarely fires. launchd runs this daily at 9:30.
+set -u
+LOG="${XDG_STATE_HOME:-$HOME/.local/state}/assistant/ensure-obsidian.log"
+mkdir -p "$(dirname "$LOG")"
+if pgrep -xq Obsidian; then
+  state="already running"
+else
+  # -g: do not bring the app to the foreground.
+  if open -g -a Obsidian; then state="was not running; opened"; else state="was not running; open FAILED"; fi
+fi
+printf '%s ensure-obsidian: %s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$state" >> "$LOG"
