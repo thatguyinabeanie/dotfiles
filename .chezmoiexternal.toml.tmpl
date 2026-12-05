@@ -8,4 +8,12 @@
     refreshPeriod = "168h"
     ["source/civisrc".pull]
         args = ["--ff-only"]
+
+# work-brain: the user's private notes repo. No refreshPeriod, so chezmoi only clones it on a
+# fresh work machine; brain-backup commits and pushes it hourly.
+[".local/share/work-brain"]
+    type = "git-repo"
+    url = "https://github.com/thatguyinabeanie/work-brain.git"
+    [".local/share/work-brain".pull]
+        args = ["--ff-only"]
 {{- end }}
