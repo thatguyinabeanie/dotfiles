@@ -51,7 +51,9 @@ linters:
   # Security
   - name: gitleaks
     languages: [git]
-    installer: [mise, mason]
+    # mise only: with mason in the list the mise config template skips the entry, so the
+    # gitleaks shim had no global version and failed with "No version is set for shim".
+    installer: [mise]
 
   # Spelling
   - name: typos

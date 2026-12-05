@@ -1,9 +1,8 @@
-{{- define "tool_entry" -}}
+{{- /* Renders one mise [tools] line. Included by name from dot_config/mise/config.toml.tmpl, so the body must not be wrapped in a define (that left the included template empty). */ -}}
 {{- $key := .name }}
 {{- if hasKey . "mise_name" }}{{ $key = .mise_name }}{{ end }}
 {{- if hasKey . "version" }}
 {{ $key | quote }} = {{ .version | quote }}
 {{- else }}
 {{ $key | quote }} = "latest"
-{{- end }}
 {{- end -}}
