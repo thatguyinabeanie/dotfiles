@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
-# brain-backup: hourly backup of the work brain (macOS, work laptop only).
+# brain-backup: hourly backup of the work brain and the personal vault (macOS, work laptop only).
 # Harvests the last hour's Claude conversations into today's daily note, then commits and
-# pushes the work brain. Runs from launchd (com.user.brain-backup) at minute 0 every hour.
+# pushes the work brain, then syncs the personal vault. Runs from launchd (com.user.brain-backup)
+# at minute 0 every hour.
 #
 # Usage: brain-backup [--dry-run] [--force]
 #        brain-backup now [--dry-run]
 #        brain-backup vacation on|off|status
-#   now        manual fast path: skip the day, time, and vacation guards, harvest right away, then
-#              sync EVERY brain on this machine: the work brain and the personal vault
-#              (~/.local/share/obsidian). Git runs in the vault ONLY here, by the user's explicit
-#              decision (12/05/2026); agents still never run git there by hand. The vault gets
-#              pull --rebase --autostash, add, commit "brain sync: <timestamp> (<host>)", push. It
-#              is skipped when .git/index.lock exists (Obsidian Git is working) and aborted
-#              cleanly on a conflict. The work-machine guard still applies.
+#   The personal vault (BRAIN_BACKUP_VAULT, ~/.local/share/obsidian) is synced on every run that
+#   passes the guards below, hourly or "now": pull --rebase --autostash, add, commit
+#   "brain sync: <timestamp> (<host>)", push. It is skipped when .git/index.lock exists (another git
+#   is working) and aborted cleanly on a conflict. Its pre-commit hook (brain-gate) can refuse the
+#   commit when a work card breaks the rules; the refusal is logged and the sync retries next run.
+#   Git runs in the vault only from this script, by the user's explicit decision (12/05/2026);
+#   agents still never run git there by hand. Obsidian Git is off, so this is the only vault writer.
+#   now        manual fast path: skip the day, time, and vacation guards and harvest right away,
+#              then sync every brain, the same as an hourly run. The work-machine guard still applies.
 #   The work brain is WORK_BRAIN_DIR from the optional local brains config
 #   (~/.local/lib/brains-conf.sh). When it is not set, only the personal vault is backed up and
 #   the log says the work brain was skipped.
@@ -222,7 +225,7 @@ fi
 sync_repo() {
   local dir="$1" label="$2" pull="$3" msg="$4" changed ahead scan_ok=0 out="$TMP/sync-$2.txt"
   [ -d "$dir/.git" ] || { log "git[$label]: not a git repo, skipped"; return 1; }
-  # Obsidian Git (or another git) is mid-operation: never fight it.
+  # Another git is mid-operation: never fight it.
   if [ -e "$dir/.git/index.lock" ]; then log "git[$label]: .git/index.lock exists, skipped"; return 0; fi
   if [ "$pull" -eq 1 ] && [ "$DRY_RUN" -eq 0 ]; then
     if ! git -C "$dir" pull --rebase --autostash -q > "$out" 2>&1; then
@@ -255,7 +258,12 @@ sync_repo() {
       return 1
     fi
     git -C "$dir" add -A
-    git -C "$dir" commit -q -m "$msg" || { log "ERROR: git[$label]: commit failed"; return 1; }
+    # A pre-commit hook (brain-gate in the vault) may refuse. Log its message, and tell the user.
+    if ! git -C "$dir" commit -q -m "$msg" > "$out" 2>&1; then
+      log "ERROR: git[$label]: commit failed (a pre-commit hook may have refused): $(head -c 300 "$out" | tr '\n' ' ')"
+      notify "Brain sync: commit failed for $label, see log"
+      return 1
+    fi
     log "git[$label]: committed $(git -C "$dir" rev-parse --short HEAD) (${changed} paths)"
   fi
   if git -C "$dir" push -q origin HEAD 2> "$out"; then
@@ -285,8 +293,8 @@ run_index() {
   fi
 }
 
-# Both Indexes refresh every run: the vault is committed by Obsidian Git between "now" runs, so its
-# Index.md would go stale. run_index writes one file only when its content changed and runs no git.
+# Both Indexes refresh every run, right before each brain's commit, so neither Index.md goes stale.
+# run_index writes one file only when its content changed and runs no git.
 if [ -n "$BRAIN" ]; then
   run_index work
 else
@@ -298,7 +306,10 @@ if [ -n "$BRAIN" ]; then
 else
   log "git[work]: skipped, work brain not configured"
 fi
-if [ "$NOW_MODE" -eq 1 ]; then
+# The vault syncs on every run that passed the guards above (work hours, vacation), not only in "now" mode.
+if [ -n "${BRAIN_BACKUP_VAULT:-}" ]; then
   sync_repo "$BRAIN_BACKUP_VAULT" vault 1 "brain sync: $(date '+%m/%d/%Y %H:%M:%S') ($(hostname -s))" || FAILED=1
+else
+  log "git[vault]: skipped, BRAIN_BACKUP_VAULT is not set in $CONFIG"
 fi
 [ "$FAILED" -eq 0 ] || exit 1
