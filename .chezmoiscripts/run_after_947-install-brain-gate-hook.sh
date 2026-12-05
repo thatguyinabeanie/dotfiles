@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Install the vault pre-commit hook that runs brain-gate (every machine). Reruns when this file changes.
+# Install the vault pre-commit hook that runs brain-gate (every machine). Runs on every apply (not
+# run_onchange), so it also installs after a late or repeated vault clone. It is idempotent and quiet.
 # .git/hooks does not sync between machines, so chezmoi installs a small shim into it. The shim calls
 # ~/.local/bin/brain-gate, so updating the gate never needs a reinstall.
 #
@@ -9,7 +10,7 @@
 set -uo pipefail
 
 VAULT="${BRAIN_GATE_VAULT:-$HOME/.local/share/obsidian}"
-MARKER="# brain-gate-hook v1 (managed by chezmoi: .chezmoiscripts/run_onchange_after_947-install-brain-gate-hook.sh)"
+MARKER="# brain-gate-hook v1 (managed by chezmoi: .chezmoiscripts/run_after_947-install-brain-gate-hook.sh)"
 
 if [ ! -d "$VAULT/.git" ]; then
   echo "brain-gate hook: skipped, $VAULT is not a git repo (not cloned yet, or a gitfile)"

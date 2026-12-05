@@ -26,8 +26,12 @@ for _lib in (os.path.join(_HERE, "..", "lib"), os.path.expanduser("~/.local/lib"
     if os.path.isfile(os.path.join(_lib, "brain_cards.py")):
         sys.path.insert(0, os.path.normpath(_lib))
         break
-import brain_cards  # noqa: E402
-import brains_conf  # noqa: E402
+try:
+    import brain_cards  # noqa: E402
+    import brains_conf  # noqa: E402
+except Exception as e:  # an uncaught import error would exit 1, which the hook shim reads as "refused"
+    print(f"brain-gate: cannot load its rules ({type(e).__name__}: {e})", file=sys.stderr)
+    sys.exit(2)
 
 
 def git_bytes(*args):
