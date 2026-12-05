@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# boot-card: print a small context card for a new Claude Code session (macOS only).
+# Wired as a SessionStart hook; Claude Code adds a SessionStart hook's plain-text stdout
+# to the session context (https://code.claude.com/docs/en/hooks, "Exit code 0").
+#
+# No AI, no network. Each section names the file it came from and that file's `updated:`
+# date, so a reader can tell when a fact may be stale. A missing file skips its section.
+# Always exits 0: a hook that fails must not get in the way of starting a session.
+# Aim: 40 lines or fewer, because every line costs tokens in every session.
+#
+# Work notes are skipped when this is not a work machine. The flag is read the same way
+# chezmoi reads it (.chezmoi.toml.tmpl): env first, then `defaults`.
+# Where the work notes live comes from the optional local brains config (~/.local/lib/brains-conf.sh):
+# WORK_BRAIN_DIR, BOOTCARD_SPRINT_FILE, BOOTCARD_RADAR_FILE. A section that is not configured is
+# skipped silently.
+
+export LC_ALL=en_US.UTF-8 # so ${var:0:N} cuts whole characters, not bytes of an emoji
+# shellcheck disable=SC1091  # installed by chezmoi
+[ -f "$HOME/.local/lib/brains-conf.sh" ] && . "$HOME/.local/lib/brains-conf.sh" && brains_conf_load
+WORK_BRAIN="${WORK_BRAIN_DIR:-}"
+OBSIDIAN="$HOME/.local/share/obsidian"
+TODAY_NUM=$(date +%Y%m%d)
+
+# trunc <max> <text>: cut at max characters, mark the cut with an ellipsis.
+trunc() { if [ "${#2}" -gt "$1" ]; then printf '%s…' "${2:0:$1}"; else printf '%s' "$2"; fi; }
+
+# plain: drop markdown bold, links and wikilinks so the card stays short.
+plain() { sed -e 's/\*\*//g' -e 's/\[\[\([^]|]*\)\(|[^]]*\)\{0,1\}\]\]/\1/g' -e 's/\[\([^]]*\)\]([^)]*)/\1/g' -e 's/`//g'; }
+
+# updated <file>: the `updated:` date from the frontmatter, or "no date".
+updated() { awk -F': *' '/^updated:/ {print $2; exit} NR>12 {exit}' "$1" 2>/dev/null | { read -r d; printf '%s' "${d:-no date}"; }; }
+
+# section <heading-prefix> <file>: body lines of the "## <prefix>" section, blanks dropped.
+section() {
+  awk -v h="## $1" 'index($0, h)==1 {on=1; next} /^## / {on=0} on && NF' "$2" 2>/dev/null
+}
+
+# src <label> <file>: one source line, e.g. "📌 Sprint · notes/Sprints.md (updated 2026-12-05)".
+src() { printf '%s · %s (updated %s)\n' "$1" "${2/#$HOME\/.local\/share\//}" "$(updated "$2")"; }
+
+# bullets <max> <limit>: read lines on stdin, strip markdown, print at most <limit> truncated.
+bullets() {
+  local n=0 line
+  while IFS= read -r line && [ "$n" -lt "$2" ]; do
+    printf '  %s\n' "$(trunc "$1" "$(printf '%s' "$line" | plain)")"
+    n=$((n + 1))
+  done
+}
+
+# --- machine and day -------------------------------------------------------------
+if [ -n "${WORK_ENVIRONMENT:-}" ]; then WORK="$WORK_ENVIRONMENT"; else WORK=$(defaults read com.chezmoi.config work_environment 2>/dev/null); fi
+case "$WORK" in true | 1) WORK=true ;; *) WORK=false ;; esac
+HOST=$(scutil --get LocalHostName 2>/dev/null || hostname -s)
+# Friendly machine name the user chose (e.g. "Mocha"), kept outside the public dotfiles.
+NAMEFILE="$HOME/.config/assistant/machine-name"
+[ -s "$NAMEFILE" ] && HOST="$(cat "$NAMEFILE") ($HOST)"
+echo "📇 Boot card · $(date '+%A %m/%d/%Y') · host $HOST · work machine: $WORK (\`defaults read com.chezmoi.config work_environment\`)"
+
+# rel_path <path>: a configured file path made absolute (relative paths sit under WORK_BRAIN_DIR).
+rel_path() { case "$1" in /*) printf '%s' "$1" ;; '') ;; *) printf '%s/%s' "$WORK_BRAIN" "$1" ;; esac; }
+
+# --- work brain: sprint and out-of-office ---------------------------------------
+if [ "$WORK" = true ] && [ -n "$WORK_BRAIN" ]; then
+  f=$(rel_path "${BOOTCARD_SPRINT_FILE:-}")
+  if [ -n "$f" ] && [ -f "$f" ]; then
+    src "🏁 Sprint" "$f"
+    section "Current sprint" "$f" | awk -F'|' '$2 ~ /^ *(Name|Goals) *$/ {gsub(/^ +| +$/, "", $2); gsub(/^ +| +$/, "", $3); print $2 ": " $3}' | bullets 150 2
+    grep -m1 '^Next sprint start date' "$f" | plain | bullets 150 1
+  fi
+
+  f=$(rel_path "${BOOTCARD_RADAR_FILE:-}")
+  if [ -n "$f" ] && [ -f "$f" ]; then
+    # The header reads "Team radar, MM/DD/YYYY to MM/DD/YYYY". Skip heads-ups once that window has passed.
+    end=$(sed -n '1,12s/^# Team radar, .* to \([0-9][0-9]\)\/\([0-9][0-9]\)\/\([0-9]\{4\}\).*/\3\1\2/p' "$f" | head -1)
+    if [ -n "$end" ] && [ "$TODAY_NUM" -le "$end" ]; then
+      src "🌴 Out of office" "$f"
+      section "Heads-ups" "$f" | grep -i -E 'out of office|is out|pto' | bullets 150 3
+    else
+      echo "🌴 Out of office · radar window ended ${end:-(unknown)}; refresh ${f/#$HOME\/.local\/share\//}"
+    fi
+  fi
+fi
+
+# --- personal brain: what matters, in flight, waiting ----------------------------
+f="$OBSIDIAN/Todo.md"
+if [ -f "$f" ]; then
+  src "🎯 What matters first" "$f"
+  section "🎯 What matters first" "$f" | bullets 130 5
+fi
+
+f="$OBSIDIAN/03-areas/assistant/Orchestrator Handoff.md"
+if [ -f "$f" ]; then
+  src "🏃 In flight / ⏳ waiting on the user" "$f"
+  section "🏃 In flight" "$f" | bullets 140 3
+  section "⏳ Waiting on the user" "$f" | bullets 100 4
+fi
+
+# --- where the brains' indexes are -----------------------------------------------
+# Index.md is generated by brain-index (no AI) and lists the hubs, counts and recent notes.
+# The older entry notes follow it.
+echo "🗺️ Brain indexes (read Index.md first)"
+[ "$WORK" = true ] && [ -n "$WORK_BRAIN" ] && for p in "$WORK_BRAIN/Index.md" "$WORK_BRAIN/machine/README.md" "$WORK_BRAIN/Projects.md"; do
+  [ -f "$p" ] && echo "  ${p/#$HOME/\~}"
+done
+for p in "$OBSIDIAN/Index.md" "$OBSIDIAN/CLAUDE.md" "$OBSIDIAN/Projects.md"; do
+  [ -f "$p" ] && echo "  ${p/#$HOME/\~}"
+done
+exit 0
