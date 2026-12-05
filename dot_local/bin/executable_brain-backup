@@ -7,6 +7,7 @@
 # Usage: brain-backup [--dry-run] [--force]
 #        brain-backup now [--dry-run]
 #        brain-backup vacation on|off|status
+#        brain-backup claude-pause on|off|status
 #   The personal vault (BRAIN_BACKUP_VAULT, ~/.local/share/obsidian) is synced on every run that
 #   passes the guards below, hourly or "now": pull --rebase --autostash, add, commit
 #   "brain sync: <timestamp> (<host>)", push. It is skipped when .git/index.lock exists (another git
@@ -19,6 +20,9 @@
 #   The work brain is WORK_BRAIN_DIR from the optional local brains config
 #   (~/.local/lib/brains-conf.sh). When it is not set, only the personal vault is backed up and
 #   the log says the work brain was skipped.
+#   claude-pause  flag file ~/.local/state/assistant/claude-paused. While it exists the harvest (the
+#              only step that calls Claude) is skipped and logged; the index refresh, commit, and
+#              push still run under the same guards. Unlike vacation, it pauses no git backup.
 #   --dry-run  run every guard and report what would happen; write, commit, and push nothing
 #   --force    skip the day and time guards (for testing). The work-machine and vacation
 #              guards still apply: run "brain-backup vacation off" to lift vacation.
@@ -29,7 +33,7 @@
 #   (b) work hours: weekday and time window from that same file.
 #   (c) not on vacation: the flag file ~/.local/state/assistant/vacation must not exist.
 # Then:
-#   (d) if the redacted digest has new messages since the last successful harvest, run ONE capped
+#   (d) unless the claude-paused flag exists (then skip this step), if the redacted digest has new messages since the last successful harvest, run ONE capped
 #       headless Claude (no tools) and append its notes to daily/YYYY-MM-DD.md.
 #   (e) scan for secrets, then git add, commit, and push, only if the brain has changes.
 # Every step logs one line to ~/.local/state/assistant/brain-backup.log.
@@ -41,6 +45,7 @@ PROMPT_FILE="$CONFIG_DIR/prompt.md"
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/assistant"
 LOG_FILE="$STATE_DIR/brain-backup.log"
 VACATION_FLAG="$STATE_DIR/vacation"
+CLAUDE_PAUSED_FLAG="$STATE_DIR/claude-paused"
 LAST_HARVEST_FILE="$STATE_DIR/brain-backup.last-harvest"
 # PROJECTS_DIR and MAX_CHARS are read by build_digest in claude-digest.sh.
 # shellcheck disable=SC2034
@@ -52,6 +57,7 @@ DRY_RUN=0
 FORCE=0
 MODE=run
 VACATION_ARG=""
+PAUSE_ARG=""
 NOW_MODE=0
 
 log() {
@@ -73,7 +79,8 @@ while [ $# -gt 0 ]; do
     --force) FORCE=1 ;;
     now) NOW_MODE=1; FORCE=1 ;;
     vacation) MODE=vacation; VACATION_ARG="${2:-status}"; shift ;;
-    *) echo "usage: brain-backup [--dry-run] [--force] | now [--dry-run] | vacation on|off|status" >&2; exit 2 ;;
+    claude-pause) MODE=claude-pause; PAUSE_ARG="${2:-status}"; shift ;;
+    *) echo "usage: brain-backup [--dry-run] [--force] | now [--dry-run] | vacation on|off|status | claude-pause on|off|status" >&2; exit 2 ;;
   esac
   shift
 done
@@ -100,6 +107,18 @@ if [ "$MODE" = vacation ]; then
     status)
       if [ -e "$VACATION_FLAG" ]; then echo "vacation: ON (backups paused)"; else echo "vacation: OFF (backups run)"; fi ;;
     *) echo "usage: brain-backup vacation on|off|status" >&2; exit 2 ;;
+  esac
+  exit 0
+fi
+
+# ---- claude-pause subcommand -----------------------------------------------
+if [ "$MODE" = claude-pause ]; then
+  case "$PAUSE_ARG" in
+    on)  : > "$CLAUDE_PAUSED_FLAG"; log "claude-pause ON (flag file created); harvest skipped, git backups still run" ;;
+    off) rm -f "$CLAUDE_PAUSED_FLAG"; log "claude-pause OFF (flag file removed); harvest resumes" ;;
+    status)
+      if [ -e "$CLAUDE_PAUSED_FLAG" ]; then echo "claude-pause: ON (harvest skipped, git backups run)"; else echo "claude-pause: OFF (harvest runs)"; fi ;;
+    *) echo "usage: brain-backup claude-pause on|off|status" >&2; exit 2 ;;
   esac
   exit 0
 fi
@@ -162,12 +181,16 @@ DIGEST="$TMP/digest.txt"
 N_MSGS=0; N_PROJECTS=0
 # shellcheck disable=SC2034
 DIGEST_MARGIN=-1H
-build_digest
+# While claude-paused, skip the whole step, digest included. The last-harvest time stays put,
+# so the first harvest after "claude-pause off" covers the paused window.
+if [ ! -e "$CLAUDE_PAUSED_FLAG" ]; then build_digest; fi
 
 HARVESTED=0
 TODAY=$(date +%Y-%m-%d)
 NOTE="$BRAIN/daily/${TODAY}.md"
-if [ -z "$BRAIN" ]; then
+if [ -e "$CLAUDE_PAUSED_FLAG" ]; then
+  log "harvest: skipped, claude-paused flag"
+elif [ -z "$BRAIN" ]; then
   # The daily note lives in the work brain, so there is nowhere to write the harvest.
   log "harvest: skip, work brain not configured"
 elif [ "$N_MSGS" -eq 0 ]; then
