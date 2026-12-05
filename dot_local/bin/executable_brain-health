@@ -1,0 +1,1061 @@
+#!/usr/bin/env python3
+"""brain-health: a fast, no-AI terminal dashboard of the brains' health (macOS only).
+
+The default view is "Mocha's Brain Dungeon": the same real numbers as the table view, shown as
+HP, a level, quests and achievements (pure presentation, rules in the runbook). --plain or
+--boring shows the original table view.
+
+Read-only. It never writes to a brain and never runs a git command that writes
+(every git call sets GIT_OPTIONAL_LOCKS=0, and nothing fetches). No network, no AI.
+Python 3 standard library only; `rich` draws the tables when it is installed, and a
+plain-text renderer takes over when it is not (or with --plain, or when piped).
+Runbook: ~/.local/share/obsidian/03-areas/assistant/runbooks/Brain Health.md
+Optional local config (${BRAINS_CONF:-~/.config/assistant/brains.conf}, via ~/.local/lib/brains_conf.py):
+WORK_BRAIN_DIR and SHARED_BRAIN_DIR. A brain whose directory is unset is left out of every section.
+"""
+import argparse
+import concurrent.futures as cf
+import datetime as dt
+import importlib.util
+import io
+import json
+import os
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, os.path.expanduser("~/.local/lib"))
+import brains_conf  # noqa: E402
+
+# Read-only means no bytecode cache either: importing link_lint.py must not write into a brain.
+sys.dont_write_bytecode = True
+
+HOME = os.path.expanduser("~")
+NOW = dt.datetime.now()
+
+# ---- what is checked, and the thresholds (also printed by --help) ----------------
+# Each threshold is one number, so --help and the code cannot drift apart.
+T = dict(
+    dirty_warn=1,         # uncommitted files: 0 is ok, 1..dirty_fail is warn (hourly backup commits them)
+    dirty_fail=100,       # more than this is fail
+    fetch_stale_days=7,   # shared clone: last fetch older than this is warn (ahead/behind is then stale)
+    orphans_warn=3,       # notes with no links in or out: fewer than this is ok
+    orphans_fail=25,      # more than this is fail
+    schema_warn_pct=5,    # notes missing id/aliases/tags: up to this percent is warn, above is fail
+    stale_days=30,        # a note whose `updated` is older than this is stale
+    stale_warn_pct=10,    # stale share of dated notes: up to this percent is warn, above is fail
+    backup_warn_min=75,   # no brain-backup log line for this long is warn (the job fires hourly)
+    backup_fail_min=120,  # ...and this long is fail
+    matters_warn=5,       # Todo "What matters first": more than this is warn
+    matters_fail=10,      # ...and more than this is fail
+    pile_warn=10,         # Todo "Waiting on you" and "Proposed reminders": more than this is warn
+    pile_fail=30,         # ...and more than this is fail
+    asleep_days=30,       # dungeon view: no commit in this many days means the realm is asleep
+    weaver_links=1000,    # dungeon view: Weaver of Webs badge at this many wikilinks
+    librarian_notes=500,  # dungeon view: Librarian badge at this many notes across the brains
+)
+
+# Dungeon levels: (wikilinks needed, title). XP is the total wikilink count across the brains.
+LEVELS = [(0, "Novice"), (100, "Apprentice"), (500, "Scribe"), (1500, "Archivist"),
+          (3000, "Loremaster"), (6000, "Sage"), (10000, "Archmage")]
+# Fantasy names per brain (keyed by the internal brain name).
+REALMS = {"work": ("💼", "Work Keep"), "obsidian": ("🔄", "Home Library"), "shared": ("🏢", "Shared Archive")}
+# Display names in the table view. The personal brain's folder is "obsidian", but the user finds
+# "obsidian" and "vault" confusing, so tables show "personal". JSON keeps the internal name.
+LABELS = {"obsidian": "personal"}
+QUEST_MAX = 6  # check-generated quests shown in the dungeon view (the rest is a "+N more" line)
+
+# Folders that are not notes. link_lint.py has its own list; we extend it so that the note
+# counts in every section agree (the vault holds .md files under .claude and .superpowers).
+SKIP_DIRS = {".git", ".tools", ".reports", ".obsidian", ".claude", ".superpowers", ".trash", "node_modules"}
+
+OBSIDIAN = f"{HOME}/.local/share/obsidian"
+CONF = brains_conf.load()
+WORK = CONF["WORK_BRAIN_DIR"]
+SHARED = CONF["SHARED_BRAIN_DIR"]
+# A brain with no configured directory is left out entirely (no hard-coded fallback path).
+BRAINS = [
+    # log_tag: how brain-backup names this repo in its log (git[work], git[vault]).
+    dict(name="work", path=WORK, log_tag="work", shared=False, schema=True),
+    dict(name="obsidian", path=OBSIDIAN, log_tag="vault", shared=False, schema=True),
+    # The shared clone is read-only and uses Docusaurus frontmatter, not the brain schema.
+    dict(name="shared", path=SHARED, log_tag=None, shared=True, schema=False),
+]
+BRAINS = [b for b in BRAINS if b["path"]]
+LINK_LINT = f"{WORK}/.tools/link_lint.py" if WORK else ""
+BRAIN_INDEX = f"{HOME}/.local/bin/brain-index"
+# which brain-index name each brain uses (the shared clone is read-only for us and has no generated Index.md)
+INDEX_KIND = {"work": "work", "obsidian": "personal"}
+# brain-backup names the personal vault "vault" in its log.
+LOG_NAMES = {"vault": "obsidian"}
+BACKUP_LOG = f"{HOME}/.local/state/assistant/brain-backup.log"
+VACATION_FLAG = f"{HOME}/.local/state/assistant/vacation"
+BACKUP_ENV_TMPL = f"{HOME}/.local/share/chezmoi/dot_config/brain-backup/env.tmpl"
+LAUNCH_AGENTS = f"{HOME}/Library/LaunchAgents"
+TODO = f"{OBSIDIAN}/Todo.md"
+
+OK, WARN, FAIL, NA = "ok", "warn", "fail", "na"
+EMOJI = {OK: "✅", WARN: "⚠️", FAIL: "❌", NA: "➖"}
+RANK = {NA: 0, OK: 1, WARN: 2, FAIL: 3}
+
+# Catppuccin Mocha. Hex values copied from files on this machine (as of 12/05/2026):
+# ~/.local/share/chezmoi/dot_config/zellij/themes/catppuccin.kdl:47-59 (text, red, green, blue, yellow)
+# and dot_config/tmux/tmux.theme.catppuccin.conf.tmpl:37 (overlay1 dim, teal header, mauve).
+MOCHA = dict(text="#cdd6f4", red="#f38ba8", green="#a6e3a1", blue="#89b4fa", yellow="#f9e2af",
+             dim="#7f849c", teal="#94e2d5", mauve="#cba6f7")
+
+
+def worst(*statuses):
+    return max(statuses, key=lambda s: RANK[s], default=NA)
+
+
+def ago(then, now=None):
+    """'5m', '3h 20m', '4d'. A time in the future reads 'in ...'."""
+    s = int(((now or NOW) - then).total_seconds())
+    pre = ""
+    if s < 0:
+        s, pre = -s, "in "
+    if s < 60:
+        return pre + "now" if pre == "" else "in <1m"
+    if s < 3600:
+        return f"{pre}{s // 60}m"
+    if s < 48 * 3600:
+        return f"{pre}{s // 3600}h {s % 3600 // 60}m"
+    return f"{pre}{s // 86400}d"
+
+
+def when(t):
+    """US date format: 'Mon 12/07 08:00'."""
+    return t.strftime("%a %m/%d %H:%M")
+
+
+def pct(part, whole):
+    return 100.0 * part / whole if whole else 0.0
+
+
+def section(sid, title, src, cols, rows):
+    return dict(id=sid, title=title, src=src, cols=cols, rows=rows)
+
+
+def row(status, cells, data=None):
+    cells = [str(c) for c in cells]
+    if cells and cells[0] in LABELS:  # only per-brain rows start with a brain name
+        cells[0] = LABELS[cells[0]]
+    return dict(status=status, cells=cells, data=data or {})
+
+
+# ---- git (read-only) -------------------------------------------------------------
+def git(path, *args):
+    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+    r = subprocess.run(["git", "--no-optional-locks", "-c", "core.fsmonitor=false", "-C", path, *args],
+                       capture_output=True, text=True, env=env, timeout=20)
+    return r.returncode, r.stdout
+
+
+def git_facts(b):
+    """Branch, ahead/behind (as of the last fetch), uncommitted count, last commit, last fetch."""
+    p = b["path"]
+    if not os.path.isdir(os.path.join(p, ".git")):
+        return dict(error="not a git repo or not found")
+    rc, out = git(p, "status", "--porcelain=v1", "-b")
+    if rc != 0:
+        return dict(error="git status failed")
+    lines = out.splitlines()
+    head = lines[0] if lines else "##"
+    ahead = int(m.group(1)) if (m := re.search(r"ahead (\d+)", head)) else 0
+    behind = int(m.group(1)) if (m := re.search(r"behind (\d+)", head)) else 0
+    has_upstream = "..." in head
+    rc, out = git(p, "log", "-1", "--format=%h%x09%cI")
+    h, _, iso = out.strip().partition("\t")
+    fetch = os.path.join(p, ".git", "FETCH_HEAD")
+    fetched = dt.datetime.fromtimestamp(os.path.getmtime(fetch)) if os.path.exists(fetch) else None
+    return dict(ahead=ahead, behind=behind, has_upstream=has_upstream, dirty=len(lines) - 1,
+                commit=h, commit_time=dt.datetime.fromisoformat(iso).astimezone().replace(tzinfo=None) if iso else None,
+                fetched=fetched)
+
+
+# ---- notes: one pass for counts, schema and freshness ----------------------------
+FM_KEY = re.compile(r"^([A-Za-z_][\w-]*):[ \t]*(.*)$")
+DATE = re.compile(r"(\d{4}-\d{2}-\d{2})")
+
+
+def read_frontmatter(fp):
+    """Top-level keys of the YAML frontmatter, or None when the note has none. No YAML library."""
+    with open(fp, encoding="utf-8", errors="replace") as fh:
+        head = fh.read(8192)
+    if not head.startswith("---\n"):
+        return None
+    end = head.find("\n---", 4)
+    if end < 0:
+        return None
+    fm = {}
+    for line in head[4:end].splitlines():
+        m = FM_KEY.match(line)
+        if m:
+            fm[m.group(1)] = m.group(2).strip().strip("'\"")
+    return fm
+
+
+def scan_notes(root):
+    notes = []
+    for dp, dns, fns in os.walk(root):
+        dns[:] = [d for d in dns if d not in SKIP_DIRS]
+        for fn in fns:
+            if fn.endswith(".md"):
+                fp = os.path.join(dp, fn)
+                notes.append((fn[:-3], read_frontmatter(fp)))
+    return notes
+
+
+def schema_facts(notes):
+    """Rules from Context Pipeline Design.md section 3.4 and the lint table near line 445:
+    every note has id, aliases, tags; feed and digest notes (and any note carrying only one of
+    collected/source_url) need both source_url and collected. Missing `type` is informational
+    (the design's open question 12). `id` should equal the file name."""
+    core = src = mtype = idbad = 0
+    for stem, fm in notes:
+        fm = fm or {}
+        if not all(k in fm for k in ("id", "aliases", "tags")):
+            core += 1
+        elif fm["id"] != stem:
+            idbad += 1
+        t = fm.get("type", "")
+        has_c, has_s = "collected" in fm, "source_url" in fm
+        if (t in ("feed", "digest") and not (has_c and has_s)) or (has_c != has_s):
+            src += 1
+        if "type" not in fm:
+            mtype += 1
+    return dict(notes=len(notes), missing_core=core, id_mismatch=idbad, source_fields=src, missing_type=mtype)
+
+
+def fresh_facts(notes):
+    """Age is `updated`, else `collected`. Notes with neither are 'undated' (informational)."""
+    stale = undated = dated = 0
+    oldest = None
+    for _, fm in notes:
+        fm = fm or {}
+        m = DATE.search(fm.get("updated", "")) or DATE.search(fm.get("collected", ""))
+        if not m:
+            undated += 1
+            continue
+        d = dt.datetime.strptime(m.group(1), "%Y-%m-%d")
+        dated += 1
+        oldest = d if oldest is None or d < oldest else oldest
+        if (NOW - d).days > T["stale_days"]:
+            stale += 1
+    return dict(dated=dated, stale=stale, undated=undated, oldest=oldest)
+
+
+def load_link_lint():
+    if not LINK_LINT:
+        raise FileNotFoundError("WORK_BRAIN_DIR is not set")
+    spec = importlib.util.spec_from_file_location("link_lint", LINK_LINT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    mod.SKIP_DIRS = set(mod.SKIP_DIRS) | SKIP_DIRS  # same folder list as scan_notes
+    return mod
+
+
+# ---- brain-backup log ------------------------------------------------------------
+LOG_LINE = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}) brain-backup: (.*)$")
+
+
+def parse_backup_log():
+    if not os.path.exists(BACKUP_LOG):
+        return None
+    events = []
+    with open(BACKUP_LOG, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            m = LOG_LINE.match(line.rstrip("\n"))
+            if m:
+                events.append((dt.datetime.fromisoformat(m.group(1)), m.group(2)))
+    return events
+
+
+def last_pushes(events):
+    """{log_tag: (time, hash)} from lines like 'git[vault]: pushed 9858a13 to origin'."""
+    out = {}
+    for t, msg in events or []:
+        m = re.match(r"git\[([^\]]+)\]: pushed (\w+) to origin", msg)
+        if m:
+            out[m.group(1)] = (t, m.group(2))
+    return out
+
+
+# ---- launchd ---------------------------------------------------------------------
+def launchctl_list():
+    r = subprocess.run(["/bin/launchctl", "list"], capture_output=True, text=True, timeout=10)
+    out = {}
+    for line in r.stdout.splitlines()[1:]:
+        parts = line.split("\t")
+        if len(parts) == 3:
+            out[parts[2]] = (parts[0], parts[1])  # label -> (pid or '-', last exit status)
+    return out
+
+
+def next_fire(plist, after):
+    """Next StartCalendarInterval fire strictly after `after`; None if the job has no calendar."""
+    sci = plist.get("StartCalendarInterval")
+    if not sci:
+        return None
+    specs = sci if isinstance(sci, list) else [sci]
+    best = None
+    for day_offset in range(0, 400):
+        d = (after + dt.timedelta(days=day_offset)).date()
+        launchd_wd = (d.weekday() + 1) % 7  # launchd: 0 or 7 is Sunday
+        for s in specs:
+            if "Month" in s and s["Month"] != d.month:
+                continue
+            if "Day" in s and s["Day"] != d.day:
+                continue
+            if "Weekday" in s and s["Weekday"] % 7 != launchd_wd:
+                continue
+            for h in ([s["Hour"]] if "Hour" in s else range(24)):
+                for mi in ([s["Minute"]] if "Minute" in s else range(60)):
+                    c = dt.datetime(d.year, d.month, d.day, h, mi)
+                    if c > after and (best is None or c < best):
+                        best = c
+        if best:
+            return best
+    return None
+
+
+def schedule_text(plist, now):
+    nf = next_fire(plist, now)
+    if nf:
+        return f"{when(nf)} (in {ago(nf, now).replace('in ', '')})"
+    if plist.get("StartInterval"):
+        return f"every {plist['StartInterval'] // 60}m"
+    return "on demand"
+
+
+def backup_window():
+    """(first weekday, last weekday, start HHMM, end HHMM) read from the chezmoi source template,
+    not from ~/.config/brain-backup/env (that file is off limits)."""
+    try:
+        txt = open(BACKUP_ENV_TMPL, encoding="utf-8").read()
+        g = lambda k: re.search(rf"^BRAIN_BACKUP_{k}=(\d+)", txt, re.M).group(1)
+        return int(g("DAY_FIRST")), int(g("DAY_LAST")), g("TIME_START"), g("TIME_END")
+    except (OSError, AttributeError):
+        return None
+
+
+def in_window(t, win):
+    return win[0] <= t.isoweekday() <= win[1] and int(win[2]) <= int(t.strftime("%H%M")) <= int(win[3])
+
+
+# ---- sections --------------------------------------------------------------------
+def safe_git_facts(b):
+    """git_facts that reports a failure as a row instead of crashing the dashboard."""
+    if not os.path.isdir(b["path"]):
+        return dict(error="path not found")
+    try:
+        return git_facts(b)
+    except Exception as e:
+        return dict(error=f"git failed ({type(e).__name__})")
+
+
+def index_rows(brains):
+    """Is each brain's Index.md fresh? Runs `brain-index --check`, which never writes."""
+    rows = []
+    for b in brains:
+        name, kind = b["name"], INDEX_KIND.get(b["name"])
+        if not kind:
+            rows.append(row(NA, [name, "n/a (read-only clone)"], dict(name=name)))
+            continue
+        if not os.path.isdir(b["path"]):
+            rows.append(row(NA, [name, "brain not found"], dict(name=name)))
+            continue
+        if not os.access(BRAIN_INDEX, os.X_OK):
+            rows.append(row(WARN, [name, "brain-index not installed"], dict(name=name, fresh=None)))
+            continue
+        try:
+            r = subprocess.run([BRAIN_INDEX, kind, "--check"], capture_output=True, text=True, timeout=30)
+            msg = (r.stdout or r.stderr).strip().splitlines()
+            msg = msg[0].split("]: ", 1)[-1] if msg else ""
+            st = OK if r.returncode == 0 else (FAIL if r.returncode == 3 else WARN)
+            rows.append(row(st, [name, msg or ("fresh" if r.returncode == 0 else f"exit {r.returncode}")],
+                            dict(name=name, fresh=r.returncode == 0, exit=r.returncode)))
+        except Exception as e:  # timeout or exec failure: show it, do not hide it
+            rows.append(row(WARN, [name, f"check failed ({type(e).__name__})"], dict(name=name, fresh=None)))
+    return rows
+
+
+def collect():
+    ll_err = None
+    try:
+        ll = load_link_lint()
+    except Exception as e:  # shown in the Links section, never silent
+        ll, ll_err = None, f"link_lint.py unavailable ({type(e).__name__})"
+    events = parse_backup_log()
+    pushes = last_pushes(events)
+
+    # git calls run in parallel (subprocess releases the GIL)
+    with cf.ThreadPoolExecutor(max_workers=len(BRAINS)) as ex:
+        gits = list(ex.map(safe_git_facts, BRAINS))
+
+    brain_rows, link_rows, schema_rows, fresh_rows = [], [], [], []
+    for b, g in zip(BRAINS, gits):
+        name = b["name"]
+        if not os.path.isdir(b["path"]):
+            for lst in (brain_rows, link_rows, schema_rows, fresh_rows):
+                lst.append(row(WARN, [name, "path not found"]))
+            continue
+        notes = scan_notes(b["path"])
+        n = len(notes)
+
+        # brains table
+        if "error" in g:
+            brain_rows.append(row(WARN, [name, n, g["error"], "", "", "", ""], dict(name=name, notes=n, error=g["error"])))
+        else:
+            st = OK
+            if not g["has_upstream"]:
+                sync, st = "no upstream", WARN
+            else:
+                sync = f"↑{g['ahead']} ↓{g['behind']}"
+                if g["ahead"] and g["behind"]:
+                    st = FAIL
+                elif g["ahead"] or g["behind"]:
+                    st = WARN
+            if g["dirty"] > T["dirty_fail"]:
+                st = worst(st, FAIL)
+            elif g["dirty"] >= T["dirty_warn"]:
+                st = worst(st, WARN)
+            fetched = "never" if g["fetched"] is None else ago(g["fetched"])
+            if b["shared"] and (g["fetched"] is None or (NOW - g["fetched"]).days > T["fetch_stale_days"]):
+                st = worst(st, WARN)
+            push = pushes.get(b["log_tag"]) if b["log_tag"] else None
+            push_txt = f"{push[1]} {ago(push[0])} ago" if push else ("n/a (read-only)" if b["shared"] else "none in log")
+            commit_txt = f"{g['commit']} {ago(g['commit_time'])} ago" if g["commit_time"] else g["commit"]
+            brain_rows.append(row(st, [name, n, sync, fetched, commit_txt, push_txt, g["dirty"]],
+                                  dict(name=name, notes=n, ahead=g["ahead"], behind=g["behind"], has_upstream=g["has_upstream"], dirty=g["dirty"],
+                                       commit=g["commit"], commit_time=g["commit_time"] and g["commit_time"].isoformat(),
+                                       fetched=g["fetched"] and g["fetched"].isoformat(),
+                                       last_push_hash=push and push[1], last_push_time=push and push[0].isoformat())))
+
+        # links
+        if ll is None:
+            link_rows.append(row(WARN, [name, n, "-", "-", "-", "-"], dict(name=name, error=ll_err)))
+        else:
+            try:
+                r = ll.analyze(b["path"])
+                wl, br, am, iso = r["total"], len(r["broken"]), len(r["ambiguous"]), len(r["isolated"])
+                if wl == 0:
+                    link_rows.append(row(NA, [name, len(r["files"]), 0, "-", "-", "-"], dict(name=name, wikilinks=0)))
+                else:
+                    st = FAIL if (br or am or iso > T["orphans_fail"]) else (WARN if iso >= T["orphans_warn"] else OK)
+                    link_rows.append(row(st, [name, len(r["files"]), wl, br, am, iso],
+                                         dict(name=name, notes=len(r["files"]), wikilinks=wl, broken=br, ambiguous=am,
+                                              orphans_isolated=iso, orphans_zero_inbound=len(r["orphans"]))))
+            except Exception as e:
+                link_rows.append(row(WARN, [name, n, f"lint error: {type(e).__name__}", "", "", ""], dict(name=name)))
+
+        # schema
+        if not b["schema"]:
+            schema_rows.append(row(NA, [name, n, "n/a", "n/a", "n/a", "n/a"],
+                                   dict(name=name, applies=False, reason="Docusaurus frontmatter, not the brain schema")))
+        else:
+            s = schema_facts(notes)
+            bad = s["missing_core"] + s["id_mismatch"]
+            st = OK
+            if bad:
+                st = WARN if pct(bad, n) <= T["schema_warn_pct"] else FAIL
+            if s["source_fields"]:
+                st = FAIL  # Context Pipeline Design.md:148: lint fails a note without its source fields
+            schema_rows.append(row(st, [name, n, s["missing_core"], s["id_mismatch"], s["source_fields"], s["missing_type"]],
+                                   dict(name=name, **s)))
+
+        # freshness (the schema rules do not apply to the shared clone, but dates still do)
+        f = fresh_facts(notes)
+        if not f["dated"]:
+            fresh_rows.append(row(NA, [name, 0, 0, f["undated"], "-"], dict(name=name, **{k: v for k, v in f.items() if k != "oldest"})))
+        else:
+            st = OK if not f["stale"] else (WARN if pct(f["stale"], f["dated"]) <= T["stale_warn_pct"] else FAIL)
+            fresh_rows.append(row(st, [name, f["dated"], f["stale"], f["undated"], f["oldest"].strftime("%m/%d/%Y")],
+                                  dict(name=name, dated=f["dated"], stale=f["stale"], undated=f["undated"],
+                                       oldest=f["oldest"].date().isoformat())))
+
+    secs = [
+        section("brains", "Brains", "git status and log, brain-backup.log; ↑↓ is as of the last fetch, nothing is fetched",
+                ["brain", "notes", "sync", "fetched", "last commit", "last push", "uncommitted"], brain_rows),
+        section("links", "Links", "link_lint.py, wikilinks resolved the way Obsidian does",
+                ["brain", "notes", "wikilinks", "broken", "ambiguous", "orphans"], link_rows),
+        section("schema", "Schema", "rules from Context Pipeline Design.md section 3.4",
+                ["brain", "notes", "no id/aliases/tags", "id≠file", "source fields", "no type (info)"], schema_rows),
+        section("freshness", "Freshness", f"frontmatter updated, else collected; stale means older than {T['stale_days']} days",
+                ["brain", "dated", "stale", "undated", "oldest"], fresh_rows),
+        section("index", "Index", "brain-index --check (read-only), Index.md at each brain's root",
+                ["brain", "Index.md"], index_rows(BRAINS)),
+    ]
+
+    # jobs
+    jobs = []
+    try:
+        loaded = launchctl_list()
+        plists = sorted(f for f in os.listdir(LAUNCH_AGENTS) if f.startswith("com.user.") and f.endswith(".plist"))
+        for fn in plists:
+            label = fn[:-6]
+            try:
+                with open(os.path.join(LAUNCH_AGENTS, fn), "rb") as fh:
+                    pl = plistlib.load(fh)
+            except Exception as e:
+                jobs.append(row(WARN, [label.replace("com.user.", ""), "unreadable plist", type(e).__name__, ""], dict(label=label)))
+                continue
+            sched = schedule_text(pl, NOW)
+            if label not in loaded:
+                jobs.append(row(WARN, [label.replace("com.user.", ""), "not loaded", "-", sched],
+                                dict(label=label, loaded=False)))
+            else:
+                pid, code = loaded[label]
+                st = OK if code == "0" else FAIL
+                state = "running" if pid != "-" else "idle"
+                jobs.append(row(st, [label.replace("com.user.", ""), state, f"exit {code}", sched],
+                                dict(label=label, loaded=True, pid=None if pid == "-" else int(pid), last_exit=int(code))))
+    except Exception as e:  # launchctl missing or timed out, folder unreadable
+        jobs.append(row(WARN, [f"cannot read jobs ({type(e).__name__})", "", "", ""], dict(error=type(e).__name__)))
+    secs.append(section("jobs", "Jobs", "launchctl list, ~/Library/LaunchAgents/com.user.*.plist",
+                        ["job", "state", "last exit", "next run"], jobs))
+
+    # backup
+    brows = []
+    win = backup_window()
+    if events is None:
+        brows.append(row(FAIL, ["log", f"missing: {BACKUP_LOG}", ""], dict(error="log missing")))
+    else:
+        attempt_i = max((i for i, (_, m) in enumerate(events) if m.startswith("start;") or m.startswith("skip:")), default=None)
+        last_line_t = events[-1][0] if events else None
+        if attempt_i is None:
+            brows.append(row(WARN, ["last attempt", "no run recorded", ""], dict()))
+        else:
+            t0, m0 = events[attempt_i]
+            if m0.startswith("skip:"):
+                result, rst = f"skipped, {m0[5:].strip()}", OK
+            else:
+                tail = [m for _, m in events[attempt_i + 1:]]
+                nxt = next((i for i, m in enumerate(tail) if m.startswith("start;") or m.startswith("skip:")), len(tail))
+                body = tail[:nxt]
+                errs = [m for m in body if "ERROR" in m]
+                if errs:
+                    result, rst = "ERROR: " + errs[0].replace("ERROR:", "").strip()[:70], FAIL
+                elif any("pushed" in m for m in body):
+                    result, rst = "ok, pushed", OK
+                else:
+                    result, rst = "ok, nothing to push", OK
+            idle_min = (NOW - last_line_t).total_seconds() / 60
+            if idle_min > T["backup_fail_min"]:
+                rst = FAIL
+            elif idle_min > T["backup_warn_min"]:
+                rst = worst(rst, WARN)
+            brows.append(row(rst, ["last attempt", f"{when(t0)} ({ago(t0)} ago): {result}", f"last log line {ago(last_line_t)} ago"],
+                             dict(time=t0.isoformat(), result=result, minutes_since_last_log_line=round(idle_min))))
+        if pushes:
+            t, tag = max(((v[0], k) for k, v in pushes.items()))
+            brows.append(row(OK, ["last push", f"{pushes[tag][1]} to {LABELS.get(LOG_NAMES.get(tag, tag), LOG_NAMES.get(tag, tag))}, {when(t)} ({ago(t)} ago)",
+                                  "pushes happen only when a brain has changes"],
+                             dict(time=t.isoformat(), brain=LOG_NAMES.get(tag, tag), hash=pushes[tag][1])))
+        last_err = next(((t, m) for t, m in reversed(events) if "ERROR" in m), None)
+        if last_err and (attempt_i is None or last_err[0] < events[attempt_i][0]):
+            brows.append(row(NA, ["last error (older)", f"{when(last_err[0])} ({ago(last_err[0])} ago)", "before the last attempt"],
+                             dict(time=last_err[0].isoformat())))
+    # next scheduled run, from the plist
+    try:
+        with open(f"{LAUNCH_AGENTS}/com.user.brain-backup.plist", "rb") as fh:
+            bp = plistlib.load(fh)
+        nf = next_fire(bp, NOW)
+        if nf is None:
+            brows.append(row(WARN, ["next run", "no calendar schedule in the plist", ""], dict()))
+        else:
+            work = None
+            if win:
+                t = NOW
+                for _ in range(24 * 8):
+                    t = next_fire(bp, t)
+                    if t and in_window(t, win):
+                        work = t
+                        break
+            note = (f"next run that will work: {when(work)} (work window: days {win[0]}-{win[1]} with 1=Mon, "
+                    f"{win[2][:2]}:{win[2][2:]}-{win[3][:2]}:{win[3][2:]})" if work else
+                    ("work window unknown (env.tmpl not found)" if not win else "no run in the next 8 days falls in the work window"))
+            will = "will skip (outside work hours)" if (win and not in_window(nf, win)) else "will do work"
+            brows.append(row(OK, ["next run", f"{when(nf)} (in {ago(nf).replace('in ', '')}), {will}", note],
+                             dict(next_fire=nf.isoformat(), next_working_run=work and work.isoformat())))
+    except OSError:
+        brows.append(row(WARN, ["next run", "com.user.brain-backup.plist not found", ""], dict()))
+    vac = os.path.exists(VACATION_FLAG)
+    brows.append(row(WARN if vac else OK, ["vacation flag", "ON, backups paused" if vac else "off", "brain-backup vacation on|off|status"],
+                     dict(on=vac)))
+    secs.append(section("backup", "Backup", "brain-backup.log, com.user.brain-backup.plist, chezmoi dot_config/brain-backup/env.tmpl",
+                        ["", "", ""], brows))
+
+    # Todo
+    trows = []
+    try:
+        txt = open(TODO, encoding="utf-8").read()
+        parts = re.split(r"(?m)^## ", txt)
+        want = [("What matters first", T["matters_warn"], T["matters_fail"]),
+                ("Waiting on you", T["pile_warn"], T["pile_fail"]),
+                ("Proposed reminders", T["pile_warn"], T["pile_fail"])]
+        for key, w, f in want:
+            body = next((p for p in parts if p.split("\n", 1)[0].find(key) >= 0), None)
+            if body is None:
+                trows.append(row(WARN, [key, "section not found", ""], dict(section=key)))
+                continue
+            n_open = len(re.findall(r"(?m)^\s*(?:\d+\.|[-*]) \[ \]", body))
+            trows.append(row(FAIL if n_open > f else (WARN if n_open > w else OK), [key, f"{n_open} open", f"ok up to {w}"],
+                             dict(section=key, open=n_open)))
+    except OSError:
+        trows.append(row(WARN, ["Todo.md", "not found", ""], dict()))
+    secs.append(section("todo", "Todo", "obsidian/Todo.md, unchecked boxes per section", ["", "", ""], trows))
+    return secs
+
+
+def overall(secs):
+    return worst(*(r["status"] for s in secs for r in s["rows"]))
+
+
+def counts(secs):
+    c = {OK: 0, WARN: 0, FAIL: 0}
+    for s in secs:
+        for r in s["rows"]:
+            if r["status"] in c:
+                c[r["status"]] += 1
+    return c
+
+
+# ---- the dungeon: game state computed from the same rows (presentation only) -----
+def rows_by_brain(secs, sid):
+    s = next((x for x in secs if x["id"] == sid), None)
+    return {r["data"]["name"]: r for r in (s["rows"] if s else []) if r["data"].get("name")}
+
+
+def sync_reason(d, shared):
+    """Why a brain's row is not clean, or None. Same facts the Brains row uses."""
+    if d.get("error"):
+        return "git error"
+    if d.get("ahead") or d.get("behind"):
+        return f"↑{d['ahead']} ↓{d['behind']}"
+    if not d.get("has_upstream"):
+        return "no upstream"
+    if shared and not d.get("fetched"):
+        return "never fetched"
+    if shared and (NOW - dt.datetime.fromisoformat(d["fetched"])).days > T["fetch_stale_days"]:
+        return f"fetch is {(NOW - dt.datetime.fromisoformat(d['fetched'])).days}d old"
+    if d.get("dirty"):
+        return f"{d['dirty']} uncommitted"
+    return None
+
+
+def realm_facts(secs):
+    brains, links = rows_by_brain(secs, "brains"), rows_by_brain(secs, "links")
+    out = []
+    for b in BRAINS:
+        name = b["name"]
+        emoji, fancy = REALMS[name]
+        br, lk = brains.get(name), links.get(name)
+        if br is None:
+            out.append(dict(name=name, realm=fancy, emoji=emoji, notes=None, synced=None, sync_reason="path not found", link_state="unknown"))
+            continue
+        d = br["data"]
+        reason = sync_reason(d, b["shared"])
+        ld = lk["data"] if lk else {}
+        ct = d.get("commit_time")
+        if ct and (NOW - dt.datetime.fromisoformat(ct)).days > T["asleep_days"]:
+            link_state, since = "asleep", dt.datetime.fromisoformat(ct).strftime("%m/%d/%Y")
+        elif ld.get("wikilinks"):
+            iso = ld["orphans_isolated"]
+            link_state, since = ("woven", None) if iso < T["orphans_warn"] else ("lonely", iso)
+        else:
+            link_state, since = "no-links", None
+        out.append(dict(name=name, realm=fancy, emoji=emoji, notes=d.get("notes"), synced=reason is None, sync_reason=reason,
+                        link_state=link_state, link_detail=since, orphans=ld.get("orphans_isolated"),
+                        wikilinks=ld.get("wikilinks")))
+    return out
+
+
+def level_facts(secs):
+    """Level and XP from the total wikilink count. None when no brain reported a count (unknown is not zero)."""
+    counts_ = [r["data"]["wikilinks"] for r in rows_by_brain(secs, "links").values() if "wikilinks" in r["data"]]
+    if not counts_:
+        return None, None
+    xp = sum(counts_)
+    i = max(i for i, (need, _) in enumerate(LEVELS) if xp >= need)
+    floor = LEVELS[i][0]
+    nxt = LEVELS[i + 1] if i + 1 < len(LEVELS) else None
+    level = dict(n=i + 1, title=LEVELS[i][1], next_title=nxt and nxt[1], next_at=nxt and nxt[0])
+    pct_ = 100.0 if nxt is None else 100.0 * (xp - floor) / (nxt[0] - floor)
+    return level, dict(total=xp, level_floor=floor, next_at=nxt and nxt[0], pct=round(pct_, 1))
+
+
+def todo_top(n=2):
+    """First n open items of the Todo 'What matters first' section, cleaned to one short line."""
+    try:
+        parts = re.split(r"(?m)^## ", open(TODO, encoding="utf-8").read())
+        body = next(p for p in parts if "What matters first" in p.split("\n", 1)[0])
+    except (OSError, StopIteration):
+        return []
+    out = []
+    for item in re.findall(r"(?m)^\s*(?:\d+\.|[-*]) \[ \] (.*)$", body)[:n]:
+        m = re.match(r"\*\*(.+?)\*\*", item)
+        t = m.group(1) if m else item
+        t = re.sub(r"\[\[([^\]|]+)(?:\|[^\]]*)?\]\]", r"\1", t).replace("`", "").replace("**", "").strip().rstrip(".")
+        out.append(t if len(t) <= 68 else t[:67] + "…")
+    return out
+
+
+def unanswered_waiting():
+    """Chats where Claude asked something and no reply followed (strong or weak signal), from the no-AI
+    stage of unanswered-scan. None if the tool is missing or fails, so the dashboard never breaks."""
+    try:
+        r = subprocess.run([os.path.join(HOME, ".local/bin/unanswered-scan"), "--json"],
+                           capture_output=True, text=True, timeout=20)
+        if r.returncode != 0:
+            return None
+        return sum(1 for c in json.loads(r.stdout)["candidates"] if c["strength"] in ("strong", "weak"))
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return None
+
+
+def quest_list(secs):
+    """One quest per failing or warning thing, fails first, then the top Todo items."""
+    found = []
+
+    def add(st, text, src):
+        found.append(dict(kind=st, text=text, source=src))
+    fancy = lambda n: REALMS.get(n, ("", n))[1]
+    for s in secs:
+        for r in s["rows"]:
+            st, d = r["status"], r["data"]
+            if st not in (WARN, FAIL):
+                continue
+            sid = s["id"]
+            if sid == "jobs" and d.get("label"):
+                job = d["label"].replace("com.user.", "")
+                if d.get("loaded") is False:
+                    add(st, f"Light the {job} lantern (job not loaded)", sid)
+                elif d.get("last_exit"):
+                    add(st, f"Slay the {job} gremlin (exit {d['last_exit']})", sid)
+                else:
+                    add(st, f"Inspect the {job} gremlin", sid)
+            elif sid == "links" and d.get("name"):
+                realm = fancy(d["name"])
+                bad = d.get("broken", 0) + d.get("ambiguous", 0)
+                if bad:
+                    add(st, f"Mend the {bad} broken links in the {realm}", sid)
+                if d.get("orphans_isolated", 0) >= T["orphans_warn"]:
+                    add(st, f"Befriend the {d['orphans_isolated']} lonely notes in the {realm}", sid)
+                if d.get("error"):
+                    add(st, f"Repair link_lint for the {realm}", sid)
+            elif sid == "brains" and d.get("name"):
+                b = next(x for x in BRAINS if x["name"] == d["name"])
+                add(st, f"Settle the {fancy(d['name'])} ({sync_reason(d, b['shared']) or 'see --boring'})", sid)
+            elif sid == "schema" and d.get("name"):
+                bad = d.get("missing_core", 0) + d.get("id_mismatch", 0) + d.get("source_fields", 0)
+                add(st, f"Stamp the {bad} unsealed scrolls in the {fancy(d['name'])}", sid)
+            elif sid == "index" and d.get("name"):
+                add(st, f"Refresh the {fancy(d['name'])} Index.md (run brain-index)", sid)
+            elif sid == "freshness" and d.get("name"):
+                add(st, f"Dust off the {d.get('stale', 0)} stale scrolls in the {fancy(d['name'])}", sid)
+            elif sid == "todo" and d.get("section"):
+                add(st, f"Tame the '{d['section']}' pile ({d.get('open', '?')} open)", sid)
+            elif sid == "backup":
+                add(st, f"Check on the backup bard ({r['cells'][0]})", sid)
+            else:
+                add(st, f"Look into {s['title']}: {r['cells'][0] if r['cells'] else 'a row'}", sid)
+    waiting = unanswered_waiting()
+    if waiting:
+        add(WARN, f"Answer the {waiting} Claude chats still waiting on you (unanswered-scan)", "unanswered")
+    found.sort(key=lambda q: q["kind"] != FAIL)  # stable: fails first
+    return found + [dict(kind="todo", text=t, source="Todo.md") for t in todo_top(2)]
+
+
+def leftover_worker_panes():
+    """Worker panes still open after reporting done (their title ends '· ✅ done'). None if tmux can't be read."""
+    try:
+        r = subprocess.run(["tmux", "list-panes", "-a", "-F", "#{pane_title}"], capture_output=True, text=True, timeout=3)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0:
+        return None
+    return sum(1 for t in r.stdout.splitlines() if re.search(r" · ✅ done\s*$", t))
+
+
+def achievement_list(secs, xp):
+    links = rows_by_brain(secs, "links")
+    brains = rows_by_brain(secs, "brains")
+    out = []
+
+    def add(aid, emoji, name, earned, reason):
+        out.append(dict(id=aid, emoji=emoji, name=name, earned=earned, reason=reason))
+    need = T["weaver_links"]
+    if xp is None:
+        add("weaver", "🕸️", "Weaver of Webs", None, "link counts unavailable")
+    else:
+        add("weaver", "🕸️", "Weaver of Webs", xp["total"] >= need,
+            f"{xp['total']:,} wikilinks" + ("" if xp["total"] >= need else f", needs {need:,}"))
+    hist = os.path.join(WORK, "me/history") if WORK else ""
+    if hist and os.path.isdir(hist):
+        n = sum(1 for f in os.listdir(hist) if f.endswith(".md"))
+        add("historian", "📜", "Historian", True, f"work brain me/history holds {n} notes")
+    else:
+        add("historian", "📜", "Historian", False, "no me/history folder in the work brain")
+    left = leftover_worker_panes()
+    add("tidy", "🧹", "Tidy Tamer", None if left is None else left == 0,
+        "tmux not readable" if left is None else ("no finished worker panes left open" if left == 0 else f"{left} finished worker panes still open"))
+    broken = sum(r["data"].get("broken", 0) + r["data"].get("ambiguous", 0) for r in links.values())
+    add("chain", "🔗", "Chain Mender", None if not links else broken == 0,
+        "link counts unavailable" if not links else ("no broken links in any brain" if broken == 0 else f"{broken} broken links left"))
+    jobs = next((s for s in secs if s["id"] == "jobs"), None)
+    failing = [r for r in (jobs["rows"] if jobs else []) if r["status"] == FAIL]
+    add("gremlin", "🐲", "Gremlin Slayer", None if jobs is None else not failing,
+        "no failing jobs" if not failing else f"{len(failing)} failing job{'s' if len(failing) != 1 else ''}")
+    total = sum(r["data"].get("notes") or 0 for r in brains.values())
+    add("librarian", "📚", "Librarian", total >= T["librarian_notes"],
+        f"{total:,} scrolls across the realms" + ("" if total >= T["librarian_notes"] else f", needs {T['librarian_notes']:,}"))
+    bk = next((s for s in secs if s["id"] == "backup"), None)
+    attempt = next((r for r in (bk["rows"] if bk else []) if r["cells"] and r["cells"][0] == "last attempt"), None)
+    add("bard", "💾", "Backup Bard", None if attempt is None else attempt["status"] == OK,
+        "no backup attempt recorded" if attempt is None else ("last hourly backup ran clean" if attempt["status"] == OK else "last backup attempt needs a look"))
+    return out
+
+
+def game(secs):
+    c = counts(secs)
+    total = sum(c.values())
+    level, xp = level_facts(secs)
+    return dict(hp=dict(pct=round(pct(c[OK], total), 1) if total else None, ok=c[OK], total=total),
+                level=level, xp=xp, realms=realm_facts(secs), quests=quest_list(secs),
+                achievements=achievement_list(secs, xp))
+
+
+# ---- rendering -------------------------------------------------------------------
+BAR_W = 24
+
+
+def bar(frac):
+    n = round(max(0.0, min(1.0, frac)) * BAR_W)
+    return "█" * n + "░" * (BAR_W - n)
+
+
+def render_dungeon(secs, width, color):
+    """Lines are lists of (text, style) segments; color draws them with rich, otherwise the text is joined."""
+    g = game(secs)
+    c = counts(secs)
+    M = MOCHA
+    L = []
+
+    def head(title):
+        L.append([])
+        L.append([(title, f"bold {M['blue']}"), ("  " + "─" * 20, M["dim"])])
+    L.append([("☕ MOCHA'S BRAIN DUNGEON", f"bold {M['mauve']}"), ("   " + NOW.strftime("%m/%d/%Y %H:%M"), M["dim"])])
+    L.append([])
+    hp = g["hp"]
+    if hp["pct"] is None:
+        L.append([("Brain HP  ", M["text"]), ("no checks ran", M["dim"])])
+    else:
+        hc = M["green"] if hp["pct"] >= 70 else (M["yellow"] if hp["pct"] >= 40 else M["red"])
+        L.append([("Brain HP  ", M["text"]), (bar(hp["pct"] / 100), hc), (f" {hp['pct']:.0f}%", hc), ("   ", ""),
+                  (f"✅ {c[OK]}", M["green"]), ("  ", ""), (f"⚠️ {c[WARN]}", M["yellow"]), ("  ", ""), (f"❌ {c[FAIL]}", M["red"])])
+    lv, xp = g["level"], g["xp"]
+    if lv is None:
+        L.append([("Level     ", M["text"]), ("unknown (link counts unavailable)", M["dim"])])
+    else:
+        L.append([(f"Level {lv['n']} ", f"bold {M['text']}"), (f"\"{lv['title']}\"", f"bold {M['mauve']}")])
+        nxt = f"  next: {lv['next_title']} at {lv['next_at']:,}" if lv["next_at"] else "  max level"
+        L.append([("XP        ", M["text"]), (bar(xp["pct"] / 100), M["blue"]),
+                  (f" {xp['total']:,} links", M["text"]), (nxt, M["dim"])])
+    head("THE REALMS")
+    for r in g["realms"]:
+        sync = ("🛡️ synced", M["green"]) if r["synced"] else (("⚔️ out of sync", M["yellow"]) if r["synced"] is False else ("➖ unknown", M["dim"]))
+        ls = r["link_state"]
+        if ls == "woven":
+            link = ("🕸️ densely woven", M["teal"])
+        elif ls == "lonely":
+            link = (f"👻 {r['link_detail']} lonely notes", M["yellow"])
+        elif ls == "asleep":
+            link = (f"💤 asleep since {r['link_detail']}", M["dim"])
+        else:
+            link = ("➖ no wikilinks", M["dim"])
+        scrolls = "?" if r["notes"] is None else f"{r['notes']:,}"
+        L.append([(f"{r['emoji']} {r['realm']:<13}", M["text"]), (f"{scrolls:>5} scrolls  ", M["text"]),
+                  (sync[0].ljust(14), sync[1]), ("  ", ""), link])
+    L.append([("sync is as of each clone's last fetch (nothing is fetched).", M["dim"])])
+    L.append([(f"asleep = no commit in {T['asleep_days']} days.", M["dim"])])
+    head("ACTIVE QUESTS")
+    qs = g["quests"]
+    checks = [q for q in qs if q["kind"] != "todo"]
+    todos = [q for q in qs if q["kind"] == "todo"]
+    room = max(20, min(width, 100) - 5)
+    for q in checks[:QUEST_MAX]:
+        mark, col = ("⚔️", M["red"]) if q["kind"] == FAIL else ("🧭", M["yellow"])
+        L.append([(f"{mark} ", ""), (q["text"][:room], col)])
+    if len(checks) > QUEST_MAX:
+        L.append([(f"   ...and {len(checks) - QUEST_MAX} more quests, see --boring", M["dim"])])
+    for q in todos:
+        L.append([("📌 ", ""), (q["text"][:room], M["text"]), ("  (Todo)", M["dim"])])
+    if not qs:
+        L.append([("No quests. The dungeon is quiet.", M["green"])])
+    head("ACHIEVEMENTS")
+    for a in g["achievements"]:
+        if a["earned"]:
+            L.append([(f"{a['emoji']} {a['name']:<15}", f"bold {M['green']}"), (a["reason"], M["text"])])
+        else:
+            tag = "locked, " if a["earned"] is False else "unknown, "
+            L.append([(f"🔒 {a['name']:<15}", M["dim"]), (tag + a["reason"], M["dim"])])
+    if not color:
+        return "\n".join("".join(t for t, _ in line) for line in L) + "\n"
+    from rich.console import Console
+    from rich.text import Text
+    buf = io.StringIO()
+    con = Console(file=buf, force_terminal=True, color_system="truecolor", width=max(width, 40), highlight=False)
+    for line in L:
+        con.print(Text.assemble(*line), soft_wrap=True)
+    return buf.getvalue()
+
+
+def render_rich(secs, width, mode_note):
+    from rich import box
+    from rich.console import Console
+    from rich.table import Table
+    from rich.text import Text
+    buf = io.StringIO()
+    con = Console(file=buf, force_terminal=True, color_system="truecolor", width=width, highlight=False)
+    col = dict(ok=MOCHA["green"], warn=MOCHA["yellow"], fail=MOCHA["red"], na=MOCHA["dim"])
+    c = counts(secs)
+    con.print(Text.assemble(("brain-health ", f"bold {MOCHA['mauve']}"), (NOW.strftime("%m/%d/%Y %H:%M:%S"), MOCHA["dim"]),
+                            ("   ", ""), (f"✅ {c[OK]}", MOCHA["green"]), ("  ", ""), (f"⚠️ {c[WARN]}", MOCHA["yellow"]),
+                            ("  ", ""), (f"❌ {c[FAIL]}", MOCHA["red"]), (mode_note, MOCHA["dim"])))
+    for s in secs:
+        con.print()
+        con.print(Text.assemble((f"{s['title']}", f"bold {MOCHA['blue']}"), (f"  {s['src']}", MOCHA["dim"])))
+        t = Table(box=box.SIMPLE_HEAD if any(s["cols"]) else None, show_header=any(s["cols"]), header_style=MOCHA["teal"],
+                  pad_edge=False, expand=False, show_edge=False, style=MOCHA["dim"])
+        t.add_column("", no_wrap=True, width=2)
+        for h in s["cols"]:
+            t.add_column(h, no_wrap=False, overflow="fold", style=MOCHA["text"])
+        for r in s["rows"]:
+            t.add_row(Text(EMOJI[r["status"]]), *[Text(x, style=col[r["status"]] if i == 0 and r["status"] in (WARN, FAIL) else "")
+                                                   for i, x in enumerate(r["cells"])])
+        con.print(t)
+    return buf.getvalue()
+
+
+def render_plain(secs, width, mode_note):
+    c = counts(secs)
+    out = [f"brain-health {NOW.strftime('%m/%d/%Y %H:%M:%S')}   ok {c[OK]}  warn {c[WARN]}  fail {c[FAIL]}{mode_note}"]
+    for s in secs:
+        out += ["", f"{s['title']}  ({s['src']})"]
+        widths = [max([len(h)] + [len(r["cells"][i]) for r in s["rows"] if i < len(r["cells"])]) for i, h in enumerate(s["cols"])]
+        if any(s["cols"]):
+            out.append("    " + "  ".join(h.ljust(w) for h, w in zip(s["cols"], widths)).rstrip())
+        for r in s["rows"]:
+            cells = [x.ljust(widths[i]) if i < len(widths) else x for i, x in enumerate(r["cells"])]
+            out.append((EMOJI[r["status"]] + " " + "  ".join(cells)).rstrip())
+    return "\n".join(out) + "\n"
+
+
+def to_json(secs):
+    g = game(secs)  # keys below the sections are additions; the earlier keys are unchanged
+    return json.dumps(dict(generated=NOW.isoformat(timespec="seconds"), overall=overall(secs), counts=counts(secs),
+                           sections=[dict(id=s["id"], title=s["title"], source=s["src"],
+                                          rows=[dict(status=r["status"], data=r["data"]) for r in s["rows"]]) for s in secs],
+                           hp=g["hp"], level=g["level"], xp=g["xp"], realms=g["realms"], quests=g["quests"],
+                           achievements=g["achievements"]),
+                      indent=2)
+
+
+def have_rich():
+    return importlib.util.find_spec("rich") is not None
+
+
+def draw(args):
+    secs = collect()
+    if args.json:
+        return to_json(secs) + "\n"
+    width = max(60, shutil.get_terminal_size((100, 24)).columns)
+    # Which view (dungeon or table) and whether to color are separate choices: piping, NO_COLOR or a
+    # missing rich only strip the color, they never switch the view.
+    color = sys.stdout.isatty() and "NO_COLOR" not in os.environ and have_rich()
+    if not args.plain:
+        return render_dungeon(secs, width, color)
+    return render_rich(secs, width, "") if color else render_plain(secs, width, "")
+
+
+EPILOG = f"""\
+status marks   ✅ ok   ⚠️ warn   ❌ fail   ➖ not applicable (never counted)
+thresholds     (a line takes the worst status of its parts)
+  Brains       ⚠️ ahead or behind origin, no upstream, or {T['dirty_warn']}-{T['dirty_fail']} uncommitted files;
+               ❌ diverged (ahead and behind) or more than {T['dirty_fail']} uncommitted.
+               Shared clone: ⚠️ if never fetched or last fetch older than {T['fetch_stale_days']} days.
+               Ahead/behind is as of the last fetch: this tool never fetches.
+  Links        ❌ any broken or ambiguous wikilink, or more than {T['orphans_fail']} orphans (no links in or out);
+               ⚠️ {T['orphans_warn']}-{T['orphans_fail']} orphans. ➖ when a brain has no wikilinks at all.
+  Schema       every note needs id, aliases, tags, and id equal to the file name: ⚠️ up to {T['schema_warn_pct']}% of notes
+               fail, ❌ above. Notes of type feed/digest, or carrying only one of collected/source_url,
+               need both: ❌ on any miss. Missing `type` is shown for information only. ➖ for the shared clone
+               (Docusaurus frontmatter).
+  Freshness    stale = `updated` (else `collected`) older than {T['stale_days']} days: ⚠️ up to {T['stale_warn_pct']}% of dated notes,
+               ❌ above. Undated notes are shown, not judged.
+  Jobs         ✅ loaded with last exit 0; ❌ last exit not 0; ⚠️ plist present but not loaded.
+  Backup       ⚠️ no brain-backup log line for {T['backup_warn_min']} min, ❌ for {T['backup_fail_min']} min (it fires hourly), ❌ if the
+               last attempt logged ERROR; ⚠️ vacation flag on. A skip outside work hours is ✅.
+  Todo         counts of unchecked boxes. What matters first: ⚠️ over {T['matters_warn']}, ❌ over {T['matters_fail']}.
+               Waiting on you and Proposed reminders: ⚠️ over {T['pile_warn']}, ❌ over {T['pile_fail']}.
+exit status    0 after a run, whatever the marks say; 2 for a bad option.
+
+the dungeon view (default; --plain or --boring shows the table view above)
+  Brain HP     share of checks that are ✅ (✅ / (✅ + ⚠️ + ❌)). ➖ rows are not counted.
+  Level, XP    XP is the total wikilink count across the brains. Levels start at: {", ".join(f"{t} {n:,}" for n, t in LEVELS)}.
+  Realms       🛡️ synced when the brain's row is ✅, else ⚔️ out of sync (ahead/behind, no upstream, never fetched
+               or stale fetch, or uncommitted files; the quest says which). Links: 👻 when orphans reach {T['orphans_warn']},
+               🕸️ below that, 💤 when the last commit is over {T['asleep_days']} days old.
+  Quests       one per ⚠️ or ❌ row, fails first, plus the top 2 open "What matters first" items from Todo.md.
+  Badges       🕸️ Weaver of Webs at {T['weaver_links']:,} links, 📜 Historian if me/history exists in the work brain,
+               🧹 Tidy Tamer with no worker pane titled "... · ✅ done", 🔗 Chain Mender with 0 broken links,
+               🐲 Gremlin Slayer with no failing jobs, 📚 Librarian at {T['librarian_notes']:,} notes, 💾 Backup Bard when the
+               last backup attempt is ✅. Unknown data shows "unknown", never an earned badge.
+color          automatic on a terminal; NO_COLOR or piping removes it but keeps the same view.
+"""
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="brain-health", description="Terminal dashboard of the brains' health. Read-only, no AI.",
+                                 epilog=EPILOG, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--watch", nargs="?", const=5, type=float, metavar="SECONDS",
+                    help="refresh in place until Ctrl-C (default 5 seconds, minimum 2)")
+    ap.add_argument("--json", action="store_true", help="print machine-readable JSON once (with --watch, one JSON document per refresh)")
+    ap.add_argument("--plain", "--boring", dest="plain", action="store_true",
+                    help="the original table view instead of the dungeon (colored on a terminal; piped or NO_COLOR gives plain text)")
+    args = ap.parse_args()
+    if args.watch is None:
+        sys.stdout.write(draw(args))
+        return 0
+    global NOW
+    interval = max(2.0, args.watch)
+    try:
+        if not args.json:
+            sys.stdout.write("\x1b[?25l\x1b[2J")  # hide cursor, clear once
+        while True:
+            NOW = dt.datetime.now()
+            text = draw(args)
+            if args.json:
+                sys.stdout.write(text.replace("\n", " ") + "\n")
+            else:
+                body = "\n".join(line + "\x1b[K" for line in text.splitlines())
+                sys.stdout.write("\x1b[H" + body + f"\x1b[K\n\x1b[2K{MOCHA_DIM}refreshing every {interval:g}s, Ctrl-C to quit\x1b[0m\x1b[J")
+            sys.stdout.flush()
+            time.sleep(interval)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        if not args.json:
+            sys.stdout.write("\x1b[?25h\n")
+    return 0
+
+
+MOCHA_DIM = "\x1b[38;2;127;132;156m"  # overlay1 #7f849c, same value as MOCHA["dim"]
+
+if __name__ == "__main__":
+    sys.exit(main())

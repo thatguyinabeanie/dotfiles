@@ -1,0 +1,315 @@
+#!/usr/bin/env python3
+"""habits-collect: no-AI daily habits collector (macOS, stdlib only, Python 3.9+).
+
+Appends ONE row per local calendar day to the private feed in the work brain:
+  $WORK_BRAIN_DIR/feeds/habits/daily.csv
+WORK_BRAIN_DIR comes from the optional local config (${BRAINS_CONF:-~/.config/assistant/brains.conf},
+read by ~/.local/lib/brains_conf.py). Without it and without --out, the run prints one line and
+exits 0 (scheduled runs stay quiet and green).
+
+Usage:
+  habits-collect                    refresh yesterday and today
+  habits-collect --backfill [N]     refresh the last N days (default 30)
+  habits-collect --date YYYY-MM-DD  refresh that day through today
+  habits-collect --summary FROM TO [--baseline N|all]
+                                    print window rows plus baseline medians as text
+                                    (read-only; used by self-reflect prompts)
+  --out PATH                        use another CSV (testing, or when WORK_BRAIN_DIR is unset)
+
+Rows are idempotent: re-running a day replaces its row. Only timestamps and counts are
+read or kept. Message bodies and command text are never stored (message text is only
+inspected in memory to tell human prompts from harness-injected entries).
+
+Columns (all times are local, HH:MM):
+  date                 YYYY-MM-DD
+  first_activity       earliest event of the day (Claude prompt or commit)
+  last_activity        latest event of the day
+  active_hours         number of distinct clock hours that had at least one event
+  claude_sessions      distinct Claude Code session transcripts with a prompt that day
+  claude_prompts       human-typed prompts that day
+  commits              non-merge commits authored that day (global git user.email, all branches, deduped by repo + author timestamp; includes commits agents make under that identity)
+  shell_commands_count shell commands that day; EMPTY when unknown (see Gaps)
+
+Gaps (as of 12/05/2026): ~/.zsh_history has no timestamps and atuin has no entries after
+09/16/2026, so shell_commands_count stays empty unless zsh extended history is enabled.
+No cached calendar feed exists, so there is no meeting_minutes column.
+A day with no activity gets an all-zero row only on or after COVERAGE_START (the oldest
+Claude transcript prompt); before that, no-data days are not written.
+"""
+import argparse
+import csv
+import glob
+import json
+import os
+import re
+import statistics
+import subprocess
+import sys
+from datetime import date, datetime, timedelta
+
+sys.path.insert(0, os.path.expanduser("~/.local/lib"))
+import brains_conf  # noqa: E402
+
+HOME = os.path.expanduser("~")
+WORK_DIR = brains_conf.load()["WORK_BRAIN_DIR"]
+DEFAULT_OUT = os.path.join(WORK_DIR, "feeds/habits/daily.csv") if WORK_DIR else None
+PROJECTS = os.path.join(HOME, ".claude/projects")
+SOURCE_DIR = os.path.join(HOME, "source")
+ZSH_HISTORY = os.environ.get("HISTFILE", os.path.join(HOME, ".zsh_history"))
+COLUMNS = ["date", "first_activity", "last_activity", "active_hours",
+           "claude_sessions", "claude_prompts", "commits", "shell_commands_count"]
+# Entries Claude Code injects as "user" lines that are not typed by the human.
+HARNESS_PREFIX = re.compile(r"^<(command-|local-command|task-notification|bash-|user-prompt-submit)|^\[Request interrupted")
+SYSREM = re.compile(r"<system-reminder>.*?</system-reminder>|<[a-z-]+-hook>.*?</[a-z-]+-hook>", re.S)
+
+
+def local_dt(iso):
+    """Parse an ISO timestamp (UTC 'Z' or offset) into a local-time datetime."""
+    return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone()
+
+
+def claude_events(since):
+    """Yield (local datetime, session id) for each human prompt at or after `since` (a date).
+
+    Subagent transcripts live in subdirectories, so a depth-2 glob skips them, matching
+    the method in Work Habits.md.
+    """
+    margin = datetime.combine(since - timedelta(days=1), datetime.min.time()).timestamp()
+    for path in glob.glob(os.path.join(PROJECTS, "*", "*.jsonl")):
+        try:
+            if os.path.getmtime(path) < margin:
+                continue  # transcripts are only modified after their last message
+            sid = os.path.basename(path)[:-6]
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                for line in fh:
+                    if '"type":"user"' not in line.replace(' ', ''):
+                        continue
+                    try:
+                        o = json.loads(line)
+                    except ValueError:
+                        continue
+                    if o.get("type") != "user" or o.get("isSidechain") or o.get("isMeta"):
+                        continue
+                    c = (o.get("message") or {}).get("content")
+                    if isinstance(c, list):
+                        c = "\n".join(b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text")
+                    if not isinstance(c, str):
+                        continue
+                    t = SYSREM.sub("", c).strip()
+                    if not t or HARNESS_PREFIX.match(t):
+                        continue
+                    ts = o.get("timestamp")
+                    if ts:
+                        d = local_dt(ts)
+                        if d.date() >= since:
+                            yield d, sid
+        except OSError:
+            continue
+
+
+def coverage_start():
+    """Date of the oldest human prompt in any transcript (first lines only; cheap)."""
+    best = None
+    for path in glob.glob(os.path.join(PROJECTS, "*", "*.jsonl")):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                for _ in range(50):
+                    line = fh.readline()
+                    if not line:
+                        break
+                    if '"timestamp"' in line:
+                        ts = json.loads(line).get("timestamp")
+                        if ts:
+                            d = local_dt(ts).date()
+                            best = d if best is None or d < best else best
+                            break
+        except (OSError, ValueError):
+            continue
+    return best
+
+
+def git_email():
+    r = subprocess.run(["git", "config", "--global", "user.email"], capture_output=True, text=True)
+    return r.stdout.strip()
+
+
+def commit_events(since, email):
+    """Yield local datetimes of commits authored by `email` since a date.
+
+    Rebases and amends give a commit a new hash but keep its author timestamp, so
+    commits are deduped by (repo, author timestamp) to count each logical commit once
+    (as of 12/05/2026, `git log --all` in console showed 309 hashes for 12/04 in one large repo).
+    """
+    seen = set()
+    if not email:
+        return
+    for gitpath in glob.glob(os.path.join(SOURCE_DIR, "*", ".git")):
+        repo = os.path.dirname(gitpath)
+        r = subprocess.run(
+            ["git", "-C", repo, "log", "--all", "--no-merges", "--author=" + email,
+             "--since=" + (since - timedelta(days=1)).isoformat(), "--format=%at %aI"],
+            capture_output=True, text=True)
+        for line in r.stdout.splitlines():
+            at, _, iso = line.partition(" ")
+            key = (repo, at)
+            if at and key not in seen and iso:
+                seen.add(key)
+                d = local_dt(iso)
+                if d.date() >= since:
+                    yield d
+
+
+def shell_counts(since):
+    """Count zsh extended-history header lines (': <epoch>:<dur>;') per local day.
+
+    Only the numeric prefix is parsed; the command text after ';' is never kept.
+    Returns {} when the file has no timestamped lines (the current situation).
+    """
+    counts = {}
+    hdr = re.compile(rb"^: (\d{9,11}):\d+;")
+    try:
+        with open(ZSH_HISTORY, "rb") as fh:
+            for line in fh:
+                m = hdr.match(line)
+                if m:
+                    d = datetime.fromtimestamp(int(m.group(1))).date()
+                    if d >= since:
+                        counts[d] = counts.get(d, 0) + 1
+    except OSError:
+        pass
+    return counts
+
+
+def read_rows(path):
+    if not os.path.exists(path):
+        return {}
+    with open(path, newline="") as fh:
+        return {r["date"]: r for r in csv.DictReader(fh)}
+
+
+def write_rows(path, rows):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=COLUMNS, extrasaction="ignore")
+        w.writeheader()
+        for k in sorted(rows):
+            w.writerow(rows[k])
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)  # atomic swap so a crash never leaves a half file
+
+
+def collect(days, out):
+    today = date.today()
+    since = today - timedelta(days=days - 1)
+    prompts = {}   # date -> [datetimes]
+    sessions = {}  # date -> set(session ids)
+    for d, sid in claude_events(since):
+        prompts.setdefault(d.date(), []).append(d)
+        sessions.setdefault(d.date(), set()).add(sid)
+    commits = {}
+    for d in commit_events(since, git_email()):
+        commits.setdefault(d.date(), []).append(d)
+    shell = shell_counts(since)
+    cov = coverage_start()
+
+    rows = read_rows(out)
+    written = 0
+    for i in range(days):
+        day = since + timedelta(days=i)
+        evs = prompts.get(day, []) + commits.get(day, [])
+        if not evs and not (cov and day >= cov):
+            rows.pop(day.isoformat(), None)  # no data and outside coverage: not a real zero
+            continue
+        evs.sort()
+        rows[day.isoformat()] = {
+            "date": day.isoformat(),
+            "first_activity": evs[0].strftime("%H:%M") if evs else "",
+            "last_activity": evs[-1].strftime("%H:%M") if evs else "",
+            "active_hours": len({e.hour for e in evs}),
+            "claude_sessions": len(sessions.get(day, ())),
+            "claude_prompts": len(prompts.get(day, ())),
+            "commits": len(commits.get(day, ())),
+            "shell_commands_count": shell.get(day, ""),
+        }
+        written += 1
+    write_rows(out, rows)
+    return written, len(rows)
+
+
+def minutes(hhmm):
+    h, m = hhmm.split(":")
+    return int(h) * 60 + int(m)
+
+
+def hhmm(mins):
+    return "%02d:%02d" % (int(mins) // 60, int(mins) % 60)
+
+
+def median_line(label, rows):
+    active = [r for r in rows if r["first_activity"]]
+    if not active:
+        return "%s: no active days" % label
+    f = statistics.median(minutes(r["first_activity"]) for r in active)
+    l = statistics.median(minutes(r["last_activity"]) for r in active)
+    ah = statistics.median(int(r["active_hours"]) for r in active)
+    pr = statistics.median(int(r["claude_prompts"]) for r in active)
+    cm = statistics.median(int(r["commits"]) for r in active)
+    return ("%s: %d active days, median first %s, last %s, active_hours %s, prompts %s, commits %s"
+            % (label, len(active), hhmm(f), hhmm(l), ah, pr, cm))
+
+
+def summary(frm, to, baseline, out):
+    rows = read_rows(out)
+    frm_d, to_d = date.fromisoformat(frm), date.fromisoformat(to)
+    win = [rows[k] for k in sorted(rows) if frm_d <= date.fromisoformat(k) <= to_d]
+    if baseline == "all":
+        base_start = date.min
+    else:
+        base_start = frm_d - timedelta(days=int(baseline))
+    base = [rows[k] for k in sorted(rows) if base_start <= date.fromisoformat(k) < frm_d]
+    wk = [r for r in base if date.fromisoformat(r["date"]).weekday() < 5]
+    we = [r for r in base if date.fromisoformat(r["date"]).weekday() >= 5]
+    print("Habits feed (timestamps and counts only; times are local HH:MM; 'weekday' column added).")
+    print("Source: the work brain's feeds/habits/daily.csv. Empty shell_commands_count means unknown, not zero.")
+    print("The last row may be a partial day if the run is mid-day.")
+    print("\n## Window %s to %s (%d rows)" % (frm, to, len(win)))
+    print(",".join(["weekday"] + COLUMNS))
+    for r in win:
+        wd = date.fromisoformat(r["date"]).strftime("%a")
+        print(",".join([wd] + [str(r[c]) for c in COLUMNS]))
+    print("\n## Baseline: %s before %s (%d rows)" % (
+        "all earlier history" if baseline == "all" else "previous %s days" % baseline, frm, len(base)))
+    print(median_line("Weekdays (Mon-Fri)", wk))
+    print(median_line("Weekend (Sat-Sun)", we))
+    print("Days with no activity in baseline: %d" % sum(1 for r in base if not r["first_activity"]))
+    if len(base) < 7:
+        print("Note: baseline has fewer than 7 days, so say the comparison is thin.")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("--backfill", nargs="?", const=30, type=int, metavar="N")
+    ap.add_argument("--date")
+    ap.add_argument("--out", default=DEFAULT_OUT)
+    ap.add_argument("--summary", nargs=2, metavar=("FROM", "TO"))
+    ap.add_argument("--baseline", default="28")
+    a = ap.parse_args()
+    if not a.out:
+        print("habits-collect: WORK_BRAIN_DIR is not set and no --out given, skipped")
+        return
+    if a.summary:
+        summary(a.summary[0], a.summary[1], a.baseline, a.out)
+        return
+    if a.date:
+        days = (date.today() - date.fromisoformat(a.date)).days + 1
+        if days < 1:
+            sys.exit("date is in the future")
+    else:
+        days = a.backfill if a.backfill else 2
+    written, total = collect(days, a.out)
+    print("habits-collect: refreshed %d day(s), %d rows in %s" % (written, total, a.out))
+
+
+if __name__ == "__main__":
+    main()

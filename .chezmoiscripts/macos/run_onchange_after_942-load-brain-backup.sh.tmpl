@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+{{- if and (eq .chezmoi.os "darwin") (eq .WORK_ENVIRONMENT true) }}
+# Load the brain-backup LaunchAgent (work machines only). Reruns when the plist changes.
+# plist hash: {{ include "Library/LaunchAgents/com.user.brain-backup.plist.tmpl" | sha256sum }}
+set -euo pipefail
+
+plist="{{ .chezmoi.homeDir }}/Library/LaunchAgents/com.user.brain-backup.plist"
+domain="gui/$(id -u)"
+
+mkdir -p "{{ .chezmoi.homeDir }}/.local/log" "{{ .chezmoi.homeDir }}/.local/state/assistant"
+# bootout first so a changed schedule is picked up; ignore "not loaded".
+launchctl bootout "$domain/com.user.brain-backup" 2>/dev/null || true
+launchctl bootstrap "$domain" "$plist"
+echo "⏰ brain-backup scheduled (hourly; the script limits itself to work hours)"
+{{- end }}

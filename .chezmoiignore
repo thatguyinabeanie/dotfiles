@@ -35,3 +35,27 @@ package.json
 node_modules
 dot_config/nvim/.lazy-lock.json
 docs
+
+# brain-backup runs only on work machines
+{{- if ne .WORK_ENVIRONMENT true }}
+.config/brain-backup
+.local/bin/brain-backup
+.local/bin/habits-collect
+Library/LaunchAgents/com.user.brain-backup.plist
+{{- end }}
+
+# reminders engine runs only on work machines (it reads the work brain's Active Reminders note)
+{{- if ne .WORK_ENVIRONMENT true }}
+.config/reminders
+.local/bin/remind
+.local/bin/reminders-tick
+.local/bin/reminders-notify
+.local/share/reminders
+Library/LaunchAgents/com.user.reminders-tick.plist
+{{- end }}
+
+# work dash (gh-dash config and the `dash` tmuxinator project) runs only on work machines
+{{- if ne .WORK_ENVIRONMENT true }}
+.config/gh-dash
+.config/tmuxinator/dash.yml
+{{- end }}

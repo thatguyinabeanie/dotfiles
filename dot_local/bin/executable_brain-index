@@ -1,0 +1,386 @@
+#!/usr/bin/env python3
+"""brain-index: regenerate Index.md at the root of a brain. macOS, python3 standard library only, no AI.
+
+Usage: brain-index [work|personal|all] [--check] [--print] [--quiet]
+  work | personal   one brain (alias: obsidian). Default: all
+  all               every brain that exists on this machine; a missing brain is skipped, not an error
+  --check           change nothing; exit 1 if any Index.md is stale or missing, exit 0 if fresh
+  --print           print the generated block to stdout; change nothing
+  --quiet           print nothing on success
+
+What it writes: only the text between the two AUTO-GENERATED marker comments in <brain>/Index.md,
+plus the note's own `updated:` line. Hand-written text outside the markers is kept. A missing
+Index.md is created with frontmatter and a short hand-written intro. The write is atomic (tmp + mv)
+and happens only when the result differs, so repeated runs change nothing (no churn in git).
+
+Deterministic on purpose: the block holds no clock time. The "as of" date is the newest `updated`
+(else `collected`) date among the indexed notes, and "recent" means the 14 days before that date.
+
+Personal brain rules (it is read by agents on the home laptop, so it must hold no work content):
+  1. A note whose `source:` frontmatter starts with ~/source/resume/ is a generated mirror, and so is
+     every note in the same two-level folder (for example 01-projects/<x>/ or 03-areas/<x>/).
+     Mirror notes are left out of every count, list and tag total. Nothing says anything was left out.
+  1b. A note whose title has a work-hint word (WORKISH_TITLE below) is left out the same way.
+      This is a title heuristic, not a classifier: it errs toward leaving a note out.
+  2. Leak guard: before writing, the rendered file is checked against terms built at run time from
+     the work brain (people names, project, team, system and repo titles) plus the extra words from
+     LEAK_WORDS in the local config. A hit refuses the write (exit 3). The term list is never stored
+     in a file. If the work brain is absent (home laptop) only the extra words are checked.
+
+Local config: ${BRAINS_CONF:-~/.config/assistant/brains.conf}, read by ~/.local/lib/brains_conf.py.
+Keys used here: WORK_BRAIN_DIR (unset: the work brain is skipped), LEAK_WORDS and LEAK_SCAN_SUBDIRS
+(space-separated; unset: no extra words, only the default subfolders are scanned).
+
+Link rules: wikilinks resolve the way link_lint.py resolves them (by path, or by file name, not by
+alias). A note gets a bare [[Name]] only when its name is unique among every file link_lint sees;
+otherwise the path form [[folder/Name|Name]] is used (a root file with a duplicated name is shown as `Name.md` in code).
+Exit codes: 0 ok / fresh, 1 stale (--check) or a brain failed, 2 usage, 3 leak guard refused.
+Sources: Context Pipeline Design.md sections 3.4, 3.8 and 7; brain-health (skip folders, frontmatter).
+"""
+import argparse
+import datetime as dt
+import os
+import re
+import sys
+import tempfile
+from collections import Counter
+
+sys.path.insert(0, os.path.expanduser("~/.local/lib"))
+import brains_conf  # noqa: E402
+
+HOME = os.path.expanduser("~")
+CONF = brains_conf.load()
+WORK = CONF["WORK_BRAIN_DIR"]
+PERSONAL = f"{HOME}/.local/share/obsidian"
+
+# Folders that are not notes. SKIP_DIRS matches brain-health (so counts agree there). LINT_SKIP
+# is link_lint.py's own list: the set of files a wikilink can resolve to.
+SKIP_DIRS = {".git", ".tools", ".reports", ".obsidian", ".claude", ".superpowers", ".trash", "node_modules"}
+LINT_SKIP = {".git", ".tools", ".reports", ".obsidian", "node_modules"}
+# Root files left out of every count: the front-door files never count themselves, and CLAUDE.md is
+# git-ignored globally (~/.config/git/.gitignore), so it exists on one machine only and would make
+# the same brain render differently on each.
+GENERATED_ROOT = {"Index.md", "AGENTS.md", "CLAUDE.md"}
+
+# Type tags older notes use instead of a `type:` property (Context Pipeline Design.md 3.8:
+# "Lint accepts either"), plus the type values already in use in the brains.
+KNOWN_TYPES = {"project", "resource", "area", "person", "index", "hub", "design", "research", "report",
+               "daily", "daily-notes", "feed", "digest", "runbook"}
+
+RECENT_DAYS = 14
+TOP_TAGS = 15
+LIST_CAP = 25
+MISSING_CAP = 20
+BEGIN = "<!-- BEGIN AUTO-GENERATED: brain-index (rewritten by the brain-index script; edit outside these markers) -->"
+END = "<!-- END AUTO-GENERATED: brain-index -->"
+
+# Start-here candidates: (path relative to the brain, what it is). Only notes that exist are listed,
+# so no link can break. The one-line meanings are fixed text, not read from the notes.
+START = {
+    "work": [
+        ("Hubs.md", "entry point to the link graph: people, teams, repos, projects, systems"),
+        ("Projects.md", "projects and what is in flight"),
+        ("Queue.md", "work queue, sequenced by order and dependency"),
+        ("projects/Automation Inventory.md", "every automation, and which ones call Claude"),
+        ("machine/README.md", "this machine's setup notes"),
+        ("Lexicon.md", "what the team's terms mean"),
+        ("runbooks/README.md", "how recurring jobs are run"),
+    ],
+    "personal": [
+        ("Hubs.md", "top-level map of this brain"),
+        ("Projects.md", "projects and what is in flight"),
+        ("03-areas/assistant/Assistant Hub.md", "the assistant area: design notes and tooling"),
+        ("03-areas/assistant/Queue.md", "personal and shared queue"),
+        ("03-areas/assistant/Lexicon.md", "what terms mean"),
+        ("03-areas/assistant/runbooks/README.md", "runbooks: how each automation and tool works"),
+    ],
+}
+NAMES = {"work": "work", "personal": "personal", "obsidian": "personal"}
+PATHS = {"work": WORK, "personal": PERSONAL}
+
+# Personal brain only: a note whose title contains one of these whole words is treated like a mirror
+# note (left out of every count and list), so no work-flavored title reaches the personal index.
+WORKISH_TITLE = re.compile(r"(?<![\w])(work|jira|prs?|confluence|slack|sprint|tickets?|standup)(?![\w])", re.I)
+
+# Extra words the leak guard checks for the personal brain (whole words, any case). They come from
+# the local config, so no work-specific word lives in this file.
+EXTRA_LEAK_WORDS = CONF["LEAK_WORDS"].split()
+LEAK_SCAN_DEFAULT = ("people", "projects", "teams", "systems", "repos")
+
+
+# ---- reading notes ---------------------------------------------------------------
+def read_frontmatter(fp):
+    """Top-level frontmatter keys as {key: str | list}, or None when the note has none. No YAML library."""
+    with open(fp, encoding="utf-8", errors="replace") as fh:
+        head = fh.read(16384)
+    if not head.startswith("---\n"):
+        return None
+    end = head.find("\n---", 4)
+    if end < 0:
+        return None
+    fm, key = {}, None
+    for line in head[4:end].splitlines():
+        m = re.match(r"^([A-Za-z_][\w-]*):[ \t]*(.*)$", line)
+        if m:
+            key, val = m.group(1), m.group(2).strip()
+            if val.startswith("[") and val.endswith("]"):
+                fm[key] = [x.strip().strip("'\"") for x in val[1:-1].split(",") if x.strip()]
+            elif val == "":
+                fm[key] = []  # a block list may follow
+            else:
+                fm[key] = val.strip("'\"")
+        elif key and re.match(r"^\s+-\s*(.*)$", line) and isinstance(fm.get(key), list):
+            fm[key].append(re.match(r"^\s+-\s*(.*)$", line).group(1).strip().strip("'\""))
+    return fm
+
+
+def walk(root):
+    """Every .md file link_lint can see, as [(relpath, in_skip_dirs)]."""
+    out = []
+    for dp, dns, fns in os.walk(root):
+        dns[:] = sorted(d for d in dns if d not in LINT_SKIP)
+        rel_dir = os.path.relpath(dp, root)
+        parts = [] if rel_dir == "." else rel_dir.split(os.sep)
+        hidden = any(p in SKIP_DIRS for p in parts)
+        for fn in sorted(fns):
+            if fn.endswith(".md"):
+                out.append((os.path.join(rel_dir, fn) if parts else fn, hidden))
+    return out
+
+
+def date_of(fm):
+    for k in ("updated", "collected"):
+        m = re.search(r"(\d{4}-\d{2}-\d{2})", str(fm.get(k, "")))
+        if m:
+            try:
+                return dt.date.fromisoformat(m.group(1))
+            except ValueError:
+                pass
+    return None
+
+
+def note_type(fm):
+    t = fm.get("type")
+    if t and isinstance(t, str):
+        return t
+    for tag in fm.get("tags", []) if isinstance(fm.get("tags"), list) else []:
+        if tag.lower() in KNOWN_TYPES:
+            return tag.lower()
+    return None
+
+
+def mirror_dirs(notes):
+    """Two-level folders holding a generated mirror (a note whose `source:` starts with ~/source/resume/)."""
+    dirs = set()
+    for rel, fm in notes:
+        if str(fm.get("source", "")).startswith("~/source/resume/"):
+            parts = rel.split(os.sep)
+            dirs.add(os.sep.join(parts[:2]) if len(parts) > 2 else os.path.dirname(rel))
+    return dirs
+
+
+# ---- rendering -------------------------------------------------------------------
+class Brain:
+    def __init__(self, kind):
+        self.kind, self.root = kind, PATHS[kind]
+        files = walk(self.root)
+        self.names = Counter(os.path.basename(f)[:-3].lower() for f, _ in files)  # every file a link can hit
+        self.paths = {f for f, _ in files}
+        raw = []
+        for f, hidden in files:
+            if hidden or f in GENERATED_ROOT:
+                continue
+            raw.append((f, read_frontmatter(os.path.join(self.root, f)) or {}))
+        if kind == "personal":
+            mirrors = mirror_dirs(raw)
+            raw = [(f, fm) for f, fm in raw
+                   if not any(f == d or f.startswith(d + os.sep) for d in mirrors)
+                   and not WORKISH_TITLE.search(os.path.basename(f)[:-3])]
+        self.notes = raw
+
+    def link(self, rel, label=None):
+        stem = os.path.basename(rel)[:-3]
+        if stem == "README" and not label:  # "README" alone says nothing; use the folder name
+            label = os.path.basename(os.path.dirname(rel)).replace("-", " ").title() or stem
+        label = label if label and label != stem else None
+        if self.names[stem.lower()] == 1:
+            return f"[[{stem}|{label}]]" if label else f"[[{stem}]]"
+        if os.sep not in rel:
+            # A root file whose name is not unique has no unambiguous wikilink: link_lint reads a
+            # slash-free target as a name. Show it as code (lint skips inline code) instead.
+            return f"`{rel}`"
+        return f"[[{rel[:-3]}|{label or stem}]]"
+
+    def render(self):
+        notes = self.notes
+        dates = [d for d in (date_of(fm) for _, fm in notes) if d]
+        asof = max(dates) if dates else None
+        L = [BEGIN, "",
+             "## Auto-generated index", "",
+             f"Source: scan of {len(notes)} notes in this brain (folders and frontmatter), by `brain-index`, no AI. "
+             f"As of {asof.strftime('%m/%d/%Y') if asof else 'n/a (no dated notes)'}, the newest `updated` date among them. "
+             "Counts and lists below are rebuilt before each backup.", ""]
+
+        L += ["### Start here", ""]
+        for rel, what in START[self.kind]:
+            if rel in self.paths:
+                L.append(f"- {self.link(rel)}: {what}")
+        L.append("")
+
+        top = Counter((f.split(os.sep)[0] if os.sep in f else "(root)") for f, _ in notes)
+        L += ["### Notes by folder", ""] + [f"- `{k}`: {v}" for k, v in sorted(top.items(), key=lambda kv: (-kv[1], kv[0]))] + [""]
+
+        types = Counter(note_type(fm) or "(none)" for _, fm in notes)
+        L += ["### Notes by type", "",
+              "Type is the `type:` property, else a known type tag (design note 3.8 accepts either).", ""]
+        L += [f"- {k}: {v}" for k, v in sorted(types.items(), key=lambda kv: (-kv[1], kv[0]))] + [""]
+
+        tags = Counter(t for _, fm in notes for t in (fm.get("tags") if isinstance(fm.get("tags"), list) else []))
+        L += [f"### Top tags (top {TOP_TAGS})", ""]
+        L += [f"- `{t}`: {n}" for t, n in sorted(tags.items(), key=lambda kv: (-kv[1], kv[0]))[:TOP_TAGS]] or ["- (no tags)"]
+        L.append("")
+
+        L += [f"### Recently updated (the {RECENT_DAYS} days up to the as-of date)", ""]
+        if asof:
+            cutoff = asof - dt.timedelta(days=RECENT_DAYS - 1)
+            recent = sorted(((date_of(fm), f) for f, fm in notes if date_of(fm) and date_of(fm) >= cutoff),
+                            key=lambda x: (-x[0].toordinal(), x[1].lower()))
+            for d, f in recent[:LIST_CAP]:
+                L.append(f"- {d.isoformat()} {self.link(f)}")
+            if len(recent) > LIST_CAP:
+                L.append(f"- (+{len(recent) - LIST_CAP} more)")
+            if not recent:
+                L.append("- (none)")
+        L.append("")
+
+        miss = sorted((f for f, fm in notes if "id" not in fm or not note_type(fm)), key=str.lower)
+        L += [f"### Missing id or type ({len(miss)} notes)", "",
+              "Rule: a note needs an `id` property and a type (property or known type tag). "
+              f"First {MISSING_CAP}, by path.", ""]
+        L += [f"- {self.link(f)}" for f in miss[:MISSING_CAP]]
+        if len(miss) > MISSING_CAP:
+            L.append(f"- (+{len(miss) - MISSING_CAP} more)")
+        L += ["", END]
+        return "\n".join(L), asof
+
+
+INTRO = ("Front door for this brain. The block between the markers is generated by `brain-index` "
+         "(no AI) and rewritten before each backup. Write anything you like outside the markers; "
+         "it is kept. Agents: read this note first.")
+
+
+def build(existing, block, asof, hubs_link):
+    """The full Index.md text for this block. existing is the current text or None."""
+    upd = asof.isoformat() if asof else dt.date.today().isoformat()
+    if existing is None:
+        intro = INTRO + (f" For hand-curated maps see {hubs_link}." if hubs_link else "")
+        return (f"---\nid: Index\naliases: []\ntags: [index]\ntype: index\nupdated: {upd}\n---\n"
+                f"# Index\n\n{intro}\n\n{block}\n")
+    if BEGIN in existing and END in existing:
+        pre, rest = existing.split(BEGIN, 1)
+        post = rest.split(END, 1)[1]
+        text = pre + block + post
+    else:  # markers missing: keep everything, add the block at the end
+        text = existing.rstrip("\n") + "\n\n" + block + "\n"
+    if text.startswith("---\n"):  # keep `updated:` in step with the block (deterministic, no clock)
+        end = text.find("\n---", 4)
+        head = re.sub(r"(?m)^updated:.*$", f"updated: {upd}", text[:end]) if end > 0 else text
+        text = head + text[end:] if end > 0 else text
+    return text
+
+
+# ---- leak guard (personal brain only) ---------------------------------------------
+def leak_terms():
+    """Terms built at run time from the work brain. Never written anywhere. Empty parts when it is absent."""
+    terms = set(EXTRA_LEAK_WORDS)
+    if not WORK:
+        return terms
+    for sub in LEAK_SCAN_DEFAULT + tuple(CONF["LEAK_SCAN_SUBDIRS"].split()):
+        d = os.path.join(WORK, sub)
+        if not os.path.isdir(d):
+            continue
+        for fn in os.listdir(d):
+            if not fn.endswith(".md") or fn.lower() == "readme.md":
+                continue
+            stem = fn[:-3]
+            # Distinctive only: two words or more, or long. One short word would match everyday text.
+            if len(stem.split()) >= 2 or len(stem) >= 12:
+                terms.add(stem)
+    return terms
+
+
+def leaks(text):
+    hits = []
+    for t in sorted(leak_terms()):
+        if re.search(r"(?<![\w])" + re.escape(t) + r"(?![\w])", text, re.I):
+            hits.append(t)
+    return hits
+
+
+# ---- main ------------------------------------------------------------------------
+def atomic_write(path, text):
+    fd, tmp = tempfile.mkstemp(prefix=".Index.", suffix=".tmp", dir=os.path.dirname(path))
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.chmod(tmp, 0o644)  # mkstemp makes 0600; every other note in the brain is 0644
+    os.replace(tmp, path)
+
+
+def run_one(kind, check, show, quiet):
+    """Returns 0 ok/fresh, 1 stale or failed, 3 leak guard refused."""
+    if not PATHS[kind] or not os.path.isdir(PATHS[kind]):
+        if not quiet:
+            why = f"{PATHS[kind]} not found" if PATHS[kind] else "no directory configured"
+            print(f"brain-index[{kind}]: {why}, skipped")
+        return 0
+    b = Brain(kind)
+    block, asof = b.render()
+    if show:
+        print(block)
+        return 0
+    path = os.path.join(b.root, "Index.md")
+    existing = open(path, encoding="utf-8").read() if os.path.exists(path) else None
+    hubs = b.link("Hubs.md") if "Hubs.md" in b.paths else None
+    text = build(existing, block, asof, hubs)
+    if kind == "personal":
+        hits = leaks(text)
+        if hits:
+            print(f"brain-index[{kind}]: LEAK GUARD refused to write, {len(hits)} work term(s) matched: " + ", ".join(hits), file=sys.stderr)
+            return 3
+    if existing == text:
+        if not quiet:
+            print(f"brain-index[{kind}]: fresh ({len(b.notes)} notes, as of {asof})")
+        return 0
+    if check:
+        print(f"brain-index[{kind}]: STALE" if existing is not None else f"brain-index[{kind}]: MISSING Index.md")
+        return 1
+    atomic_write(path, text)
+    if not quiet:
+        print(f"brain-index[{kind}]: wrote {path} ({len(b.notes)} notes, as of {asof})")
+    return 0
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="brain-index", description="Regenerate Index.md for a brain. No AI.")
+    ap.add_argument("brain", nargs="?", default="all", help="work | personal | all (default)")
+    ap.add_argument("--check", action="store_true", help="change nothing; exit 1 if an Index.md is stale or missing")
+    ap.add_argument("--print", dest="show", action="store_true", help="print the generated block and change nothing")
+    ap.add_argument("--quiet", action="store_true", help="print nothing on success")
+    a = ap.parse_args()
+    if a.brain != "all" and a.brain not in NAMES:
+        print(f"brain-index: unknown brain '{a.brain}' (use work, personal or all)", file=sys.stderr)
+        return 2
+    kinds = ["work", "personal"] if a.brain == "all" else [NAMES[a.brain]]
+    rc = 0
+    for k in kinds:
+        try:
+            r = run_one(k, a.check, a.show, a.quiet)
+        except Exception as e:  # report, keep going with the other brain
+            print(f"brain-index[{k}]: error {type(e).__name__}: {e}", file=sys.stderr)
+            r = 1
+        rc = max(rc, r)
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())
