@@ -3,6 +3,8 @@
   Sets ONLY these keys from .chezmoidata/claude.yaml in ~/.claude/settings.json:
     - permissions.allow, permissions.deny, permissions.ask (merged into the existing object)
     - hooks, autoMode (replaced wholesale, so stale entries are dropped)
+    - enabledPlugins, extraKnownMarketplaces: only the entries listed in claude_plugins are
+      set (merged; every other entry survives)
   Passes through untouched: permissions.defaultMode, disableAutoMode,
   disableBypassPermissionsMode, additionalDirectories, and every other top-level key.
 
@@ -38,4 +40,42 @@
 {{- /* hooks and autoMode are replaced, not merged: this is how removed hooks stay removed. */ -}}
 {{- $_ = set $settings "hooks" $.claude_settings.hooks -}}
 {{- $_ = set $settings "autoMode" $.claude_settings.autoMode -}}
+{{- /*
+  claude_plugins is MERGED, never replaced: enabledPlugins and extraKnownMarketplaces hold
+  entries Claude Code writes at runtime. Only the entries listed in the YAML are set.
+  `index` returns empty for a missing key, so a machine without claude_plugins still applies.
+*/ -}}
+{{- $cp := index $ "claude_plugins" -}}
+{{- if $cp -}}
+{{-   $enabled := dict -}}
+{{-   with index $settings "enabledPlugins" -}}
+{{-     $enabled = . -}}
+{{-   end -}}
+{{-   range $name, $on := index $cp "enabled" -}}
+{{-     $_ = set $enabled $name $on -}}
+{{-   end -}}
+{{-   $_ = set $settings "enabledPlugins" $enabled -}}
+{{-   $markets := dict -}}
+{{-   with index $settings "extraKnownMarketplaces" -}}
+{{-     $markets = . -}}
+{{-   end -}}
+{{-   range $name, $def := index $cp "marketplaces" -}}
+{{-     $_ = set $markets $name $def -}}
+{{-   end -}}
+{{-   $_ = set $settings "extraKnownMarketplaces" $markets -}}
+{{- end -}}
+{{- /*
+  claude_auto_compact_window (optional): sets the top-level autoCompactWindow and the
+  autoCompactWindow of every EXISTING modelSettings entry. Other keys in those entries
+  (effortLevel, ...) survive. Per-model values override the top-level one, so both must change.
+*/ -}}
+{{- $acw := index $ "claude_auto_compact_window" -}}
+{{- if $acw -}}
+{{-   $_ = set $settings "autoCompactWindow" $acw -}}
+{{-   with index $settings "modelSettings" -}}
+{{-     range $model, $entry := . -}}
+{{-       $_ = set $entry "autoCompactWindow" $acw -}}
+{{-     end -}}
+{{-   end -}}
+{{- end -}}
 {{ $settings | toPrettyJson }}

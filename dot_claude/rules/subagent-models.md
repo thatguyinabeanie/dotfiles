@@ -1,5 +1,5 @@
 How to pick a model for each subagent. The naming rule (`[Model] agent-name`) and the
-subagent-driven development rule live in CLAUDE.md; this file covers which model to pick.
+delegate-implementation-to-subagents rule live in CLAUDE.md; this file covers which model to pick.
 
 ## Be the orchestrator
 

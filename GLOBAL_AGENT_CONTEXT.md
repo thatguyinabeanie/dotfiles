@@ -45,12 +45,20 @@
 - Before writing new code, search the codebase for an existing function or utility that already does
   it—reuse it instead of duplicating it. If the same logic shows up as an inline snippet in more than
   one place, extract it into a reusable function rather than copying it again.
-- Always use visual companion (browser mockups) during brainstorming—skip the consent question.
-- Always use subagent-driven development for plan execution, never inline execution unless explicitly asked.
+- When designing something visual, show mockups (Claude Design, an artifact page, or pstack's
+  prototype playbook) without asking first.
+- For plan execution, delegate implementation to subagents (pstack's poteto-mode does this by
+  default), never inline execution unless explicitly asked.
 - When naming subagents, prepend the model name in square brackets, for example `[Sonnet 5] agent-name`.
 - Domain knowledge belongs in on-demand skills, CLAUDE.md only for universal rules.
 - Ask clarifying questions one at a time, not batched.
 - When a direction has already been decided, state it as decided—don't re-hedge it as an open question.
+- Build for the systems I actually use now (currently macOS only), and generalize later when a real
+  need shows up. Keep things simple enough that generalizing later stays easy, but don't build
+  translation layers or cross-platform support ahead of time.
+- Every agent on this machine keeps the brains it can reach up to date as it works: personal work
+  brain (directory set in `~/.config/assistant/brains.conf`), personal brain `~/.local/share/obsidian`. Use the `brain-dump`
+  skill for routing rules and for an explicit save pass.
 - For library/framework/API/CLI questions, use context7 MCP for current docs
   (full rule: `~/.claude/rules/context7.md`).
 
@@ -149,8 +157,8 @@ within a ticket don't need to be owner reviewable on their own.
   what to call, and what they should see. If you can't, reorder or regroup the tickets.
 - If a feature flag gates the code path, say how the reviewer gets the flag turned on for
   themselves, so the flag doesn't block review.
-- **Bake this into every spec and plan file**, whichever skill writes it (brainstorming,
-  writing-plans, stack-driven-dev, or by hand). This rule overrides those skills' templates:
+- **Bake this into every spec and plan file**, whichever skill or playbook writes it (pstack's feature or
+  multi-phase-plan playbook, stack-driven-dev, or by hand). This rule overrides those skills' templates:
   - **Spec:** an "Owner review" section. Open it with a short explanation of what owner review is
     (from the paragraph above), since spec readers may not know our Jira workflow. Then list each
     ticket, the user-facing code path it adds or changes, and what an owner reviewer does and

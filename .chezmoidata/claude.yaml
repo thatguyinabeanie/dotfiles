@@ -228,6 +228,30 @@ claude_permissions:
     - "WebFetch(domain:www.prisma.io)"
     - "WebSearch"
 
+# Plugins that must exist on every machine. MERGED into enabledPlugins and
+# extraKnownMarketplaces (other entries, including ones Claude Code writes at runtime, stay).
+# pstack comes from github.com/cursor/plugins. `ref` set to a full 40-char SHA pins the
+# marketplace (and so the plugin, whose source is the relative ./harness/pstack/claude-code)
+# to that commit. Needs Claude Code >= 2.1.324.
+# Source: https://code.claude.com/docs/en/plugins/marketplace-reference (as of 12/05/2026).
+# Pinned SHA = `gitCommitSha` of pstack 0.15.51 in ~/.claude/plugins/installed_plugins.json
+# (as of 12/05/2026). To update: bump ref, run `/plugin marketplace update cursor-plugins`.
+claude_plugins:
+  marketplaces:
+    cursor-plugins:
+      source:
+        source: github
+        repo: cursor/plugins
+        ref: a19705b938adff9da71d626b13e8c7901370f8ef
+  enabled:
+    "pstack@cursor-plugins": true
+
+# Auto-compact window in tokens (minimum 100000). modify_settings.json sets it as the top-level
+# autoCompactWindow AND on every existing modelSettings entry, because a per-model value
+# beats the top-level one (https://code.claude.com/docs/en/settings-reference#modelsettings,
+# as of 12/05/2026). Note: /autocompact saves per-model values, which the next apply resets.
+claude_auto_compact_window: 500000
+
 # Replaced wholesale on apply (not merged), so removing an entry here removes it from the
 # live file. Hook entries keep the matcher each one had in the live file.
 claude_settings:
@@ -238,6 +262,12 @@ claude_settings:
           - type: command
             command: &claudebar_hook |-
               __claudebar_hook() { [ "$CLAUDEBAR_PROBE" = "1" ] && return 0; PORT=$(cat "$HOME/.claude/claudebar-hook-port" 2>/dev/null || echo 19847); cat | curl -s -X POST "http://localhost:${PORT}/hook" -H 'Content-Type: application/json' -d @- > /dev/null 2>&1 & }; __claudebar_hook
+      # Boot card: plain-text stdout becomes session context. Skips `resume` and `fork`
+      # because the earlier card is already in that transcript; `compact` re-adds it.
+      - matcher: "startup|clear|compact"
+        hooks:
+          - type: command
+            command: "$HOME/.local/bin/boot-card"
     SessionEnd:
       - matcher: ".*"
         hooks:
