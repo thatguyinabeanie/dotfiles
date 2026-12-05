@@ -169,9 +169,8 @@ within a ticket don't need to be owner reviewable on their own.
   - Before calling a spec or plan done, check every ticket against this rule. If a ticket fails,
     reorder or regroup the tickets before writing any code.
 
-Why: in the MCP allowed-schemas work (CIVIS-15103), the SQL checker shipped across three PRs with
-nothing calling it, so it merged and deployed but could not be owner reviewed until CIVIS-15092
-wired it in.
+Why: on an earlier feature, a SQL checker shipped across three PRs with nothing calling it, so it
+merged and deployed but could not be owner reviewed until a later ticket wired it in.
 
 ## Finishing a Feature
 
