@@ -2,48 +2,46 @@
 ## TELEVISION CABLE: sesh
 ##
 ## Custom channel for sesh session management.
-## Aggregates tmux sessions, configured sessions, zoxide directories,
-## and ~/source project discovery into a single picker.
+## Lists live tmux sessions only (user choice, 12/05/2026), each with its windows
+## nested below. Sessions are named for the work, so folders and configured
+## sessions are left out on purpose.
 ##
 ## Usage: tv sesh
 ## Tmux binding: Prefix + s
 ##
 ## Keybindings:
-##   Enter    — connect to session (create if new)
-##   Ctrl-d   — kill selected tmux session + reload list
+##   Enter    — session: sesh connect; window: jump straight to that window
+##   Ctrl-d   — kill selected tmux session or window + reload list
 ##   j/k      — navigate
 ##   /        — search
 ##
 
 [metadata]
 name = "sesh"
-description = "Session manager — tmux sessions, zoxide dirs, and ~/source projects"
-requirements = ["sesh", "fd", "tmux"]
+description = "Session manager — live tmux sessions with windows nested"
+requirements = ["sesh", "tmux"]
 
 [source]
-command = [
-  "sesh list --icons",
-  "sesh list -t --icons",
-  "sesh list -c --icons",
-  "sesh list -z --icons",
-  "fd -H -d 2 -t d -E .Trash . ~/source"
-]
-ansi = true
-output = "{strip_ansi|split: :1..|join: }"
+# Entries are tab-separated: kind (s=session, w=window), session, window index, display text.
+# Sessions are listed with their windows nested below (see ~/.local/bin/tv-sesh-tree).
+command = "$HOME/.local/bin/tv-sesh-tree list"
+display = "{split:\\t:3}"
+output = "{}"
+no_sort = true  # keep sessions followed by their own windows
 
 [preview]
-command = "sesh preview '{strip_ansi|split: :1..|join: }'"
+command = "$HOME/.local/bin/tv-sesh-tree preview '{split:\\t:0}' '{split:\\t:1}' '{split:\\t:2}'"
 
 [keybindings]
 enter = "actions:connect"
-ctrl-d = ["actions:kill_session", "reload_source"]
+ctrl-d = ["actions:kill", "reload_source"]
 
 [actions.connect]
-description = "Connect to selected session"
-command = "sesh connect '{strip_ansi|split: :1..|join: }'"
+description = "Session: sesh connect. Window: jump to that window"
+command = "$HOME/.local/bin/tv-sesh-tree connect '{split:\\t:0}' '{split:\\t:1}' '{split:\\t:2}'"
 mode = "execute"
 
-[actions.kill_session]
-description = "Kill selected tmux session"
-command = "tmux kill-session -t '{strip_ansi|split: :1..|join: }'"
+[actions.kill]
+description = "Kill selected tmux session or window"
+command = "$HOME/.local/bin/tv-sesh-tree kill '{split:\\t:0}' '{split:\\t:1}' '{split:\\t:2}'"
 mode = "fork"

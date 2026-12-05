@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Backend for the television "sesh" channel (Prefix + s): tmux sessions with
+# their windows nested below. Entries are tab-separated: kind, session, window index, display text.
+#   list                      print the nested list (attached session first, then most recent activity)
+#   preview KIND SESSION IDX  preview a session (sesh preview) or a window (tmux capture-pane)
+#   connect KIND SESSION IDX  session -> sesh connect; window -> select that window and switch to it
+#   kill    KIND SESSION IDX  session -> kill-session; window -> kill-window
+# Set TV_SESH_TREE_DRY=1 to print the tmux/sesh command instead of running it.
+set -euo pipefail
+
+run() {
+  if [[ -n "${TV_SESH_TREE_DRY:-}" ]]; then printf 'DRY: %q' "$1"; shift; printf ' %q' "$@"; printf '\n'; else "$@"; fi
+}
+
+cmd="${1:-list}"
+kind="${2:-}"
+session="${3:-}"
+idx="${4:-}"
+
+case "$cmd" in
+  list)
+    # Sort key: attached (1/0) desc, then last activity desc. Same order sesh uses.
+    tmux list-sessions -F '#{session_attached} #{session_activity} #{session_name}' |
+      sort -k1,1nr -k2,2nr |
+      while read -r _ _ name; do
+        printf 's\t%s\t\t%s\n' "$name" "$name"
+        # Windows in index order; the active window gets a trailing *.
+        tmux list-windows -t "=$name" -F '#{window_index}	#{window_active}	#{window_name}' |
+          while IFS=$'\t' read -r widx active wname; do
+            mark=''; [[ "$active" == 1 ]] && mark=' *'
+            printf 'w\t%s\t%s\t  └ %s %s%s\n' "$name" "$widx" "$widx" "$wname" "$mark"
+          done
+      done
+    ;;
+  preview)
+    if [[ "$kind" == w ]]; then
+      tmux capture-pane -ep -t "=$session:$idx"
+    else
+      sesh preview "$session"
+    fi
+    ;;
+  connect)
+    if [[ "$kind" == w ]]; then
+      # select-window first so switch-client lands on the chosen window
+      run tmux select-window -t "=$session:$idx"
+      run tmux switch-client -t "=$session"
+    else
+      run sesh connect "$session"
+    fi
+    ;;
+  kill)
+    if [[ "$kind" == w ]]; then
+      run tmux kill-window -t "=$session:$idx"
+    else
+      run tmux kill-session -t "=$session"
+    fi
+    ;;
+  *)
+    echo "usage: tv-sesh-tree list|preview|connect|kill KIND SESSION IDX" >&2
+    exit 2
+    ;;
+esac

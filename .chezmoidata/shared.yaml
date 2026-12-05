@@ -12,6 +12,12 @@ env_shared:
     XDG_DATA_DIRS: ""
     XDG_CONFIG_DIRS: ""
     PKG_CONFIG_PATH: "/opt/homebrew/opt/icu4c/lib/pkgconfig:/opt/homebrew/opt/openssl@3/lib/pkgconfig"
+    # fzf Ctrl+T picker. Kept in variables, not app_settings, because only
+    # env_shared.variables is exported (.chezmoitemplates/utilities/generic-env.sh.tmpl).
+    # fd respects .gitignore; --no-require-git applies it outside git repos like ~/source.
+    FZF_CTRL_T_COMMAND: "fd --type f --hidden --no-require-git --exclude .git"
+    # bat uses BAT_THEME (Catppuccin) for colours in the preview.
+    FZF_CTRL_T_OPTS: "--preview 'bat --style=numbers --color=always --line-range=:500 {}' --preview-window 'right:60%' --bind 'ctrl-/:toggle-preview'"
 
   # Template variables (evaluated at chezmoi time)
   template_variables:

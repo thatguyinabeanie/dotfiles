@@ -7,6 +7,76 @@ brain() {
 }
 {{- end }}
 
+# Name for a new interactive Claude session, so the phone app's session list (Remote Control)
+# is easy to scan. Inside tmux: "<tmux session>-<tmux window>". Outside: "<repo>-<branch>", or
+# the folder name when not in a git repo. Lowercase kebab, repeated words dropped, max 40 chars.
+_claude_session_name() {
+  local raw=""
+  if [[ -n "${TMUX-}" && -n "${TMUX_PANE-}" ]]; then
+    # -t "$TMUX_PANE" targets this shell's own pane, not whichever pane is active.
+    raw=$(tmux display-message -p -t "$TMUX_PANE" '#{session_name} #{window_name}' 2>/dev/null)
+  fi
+  if [[ -z "$raw" ]]; then
+    # The first worktree listed is the main checkout, so a linked worktree still names its repo.
+    local main_root branch
+    main_root=$(git worktree list --porcelain 2>/dev/null | head -1 | sed 's/^worktree //')
+    if [[ -n "$main_root" ]]; then
+      branch=$(git symbolic-ref --short -q HEAD 2>/dev/null)
+      raw="${main_root:t} $branch"
+    else
+      raw="${PWD:t}"
+    fi
+  fi
+
+  local -a words out
+  local -A seen
+  local w name
+  words=( ${=${${raw:l}//[^a-z0-9]##/ }} )
+  for w in $words; do
+    (( ${+seen[$w]} )) && continue
+    seen[$w]=1
+    out+=($w)
+  done
+  name=${(j:-:)out}
+  name=${name[1,40]}
+  print -r -- "${name%-}"
+}
+
+# Wrap `claude` so a plain interactive launch gets `-n <name>`. Anything that already sets a
+# name or session (-n, -r, -c, -p, --from-pr), prints help or version, runs a subcommand, or
+# is piped is passed through untouched. CLAUDE_NAME_DRYRUN=1 prints the command instead.
+claude() {
+  local -a pre=()
+  if [[ -n "${CLAUDE_NAME_DRYRUN-}" ]] || [[ -t 0 && -t 1 ]]; then
+    local skip=0 a
+    # Subcommand list from `claude --help`, as of 12/05/2026.
+    case "${1-}" in
+      accept-program|agents|attach|auth|auto-mode|doctor|gateway|import|install|logs|mcp|plugin|plugins|purge|respawn|rm|setup-token|stop|kill|ultrareview|update|upgrade) skip=1 ;;
+    esac
+    for a in "$@"; do
+      [[ "$a" == "--" ]] && break
+      case "$a" in
+        -n|--name|--name=*|-r|--resume|--resume=*|-c|--continue|-p|--print|-h|--help|-v|--version|--from-pr|--from-pr=*)
+          skip=1
+          break
+          ;;
+      esac
+    done
+    if (( ! skip )); then
+      local name
+      name=$(_claude_session_name)
+      [[ -n "$name" ]] && pre=(-n "$name")
+    fi
+  fi
+  if [[ -n "${CLAUDE_NAME_DRYRUN-}" ]]; then
+    printf 'claude'
+    printf ' %q' "${pre[@]}" "$@"
+    printf '\n'
+    return 0
+  fi
+  command claude "${pre[@]}" "$@"
+}
+
 # Code review a PR's branch: hop to (or create) its worktree, then start Claude with a
 # prompt that reviews the PR and leaves ONE pending (unsubmitted) GitHub review.
 # Usage: ccr <branch> [low|medium|high|xhigh|max]   (effort defaults to medium)
