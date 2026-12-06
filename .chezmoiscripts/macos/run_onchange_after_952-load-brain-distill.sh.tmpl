@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+{{- if eq .chezmoi.os "darwin" }}
+# Load the brain-distill LaunchAgent only when brain_distill.enabled is true; otherwise boot it out.
+# Runs after the brain-auto build: chezmoi runs scripts in alphabetical order of target name, and
+# macos/... sorts after the root 948-build-brain-auto script.
+# plist hash: {{ include "Library/LaunchAgents/com.user.brain-distill.plist.tmpl" | sha256sum }}
+# The plist hash covers the template, not its data, so hash the values the plist renders from.
+# brain_distill enabled/schedule: {{ .brain_distill.enabled }} {{ .brain_distill.schedule }}
+set -euo pipefail
+
+domain="gui/$(id -u)"
+
+# Always drop any loaded copy first; "not loaded" is fine (never loaded, or already disabled).
+launchctl bootout "$domain/com.user.brain-distill" 2>/dev/null || true
+
+{{ if .brain_distill.enabled -}}
+plist="{{ .chezmoi.homeDir }}/Library/LaunchAgents/com.user.brain-distill.plist"
+brain_auto="{{ .chezmoi.homeDir }}/.local/bin/brain-auto"
+
+# A failed or skipped brain-auto build must not break apply: warn and stop.
+if [ ! -x "$brain_auto" ]; then
+  echo "WARNING: $brain_auto is missing; not loading brain-distill. Fix the brain-auto build, then re-run apply." >&2
+  exit 0
+fi
+mkdir -p "{{ .chezmoi.homeDir }}/.local/log" "{{ .chezmoi.homeDir }}/.local/state/assistant"
+launchctl bootstrap "$domain" "$plist"
+echo "⏳ brain-distill scheduled (daily at {{ .brain_distill.schedule }} via job-catchup)"
+{{- else -}}
+echo "brain-distill is disabled (brain_distill.enabled is false); not loaded"
+{{- end }}
+{{- end }}
