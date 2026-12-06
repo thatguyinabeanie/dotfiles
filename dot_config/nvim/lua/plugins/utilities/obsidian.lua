@@ -25,7 +25,7 @@ end
 
 -- Build the workspace list dynamically:
 --   1. the vault containing the current file/dir (any folder with a .obsidian marker)
---   2. the personal vault from $OBSIDIAN_VAULT (or its dotfiles default), if it exists
+--   2. the personal vault from $BRAIN_DIR (or its dotfiles default), if it exists
 -- Nonexistent paths are skipped so obsidian.nvim never errors on a missing vault.
 local function build_workspaces()
   local workspaces = {}
@@ -46,7 +46,7 @@ local function build_workspaces()
     add(vim.fn.fnamemodify(vault, ":t"), vault)
   end
 
-  add("personal", os.getenv("OBSIDIAN_VAULT") or vim.fn.expand("~/.local/share/obsidian"))
+  add("personal", os.getenv("BRAIN_DIR") or vim.fn.expand("~/.local/share/brain"))
 
   return workspaces
 end

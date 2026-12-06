@@ -73,7 +73,7 @@ Rules for the edit:
 For each finding of kind 4 above, write a draft. Never edit a skill or runbook directly: the user reviews every draft,
 and a session applies it.
 
-- Write the draft to `~/.local/share/obsidian/03-areas/assistant/reflections/drafts/YYYY-MM-DD <skill-name>.md`, using
+- Write the draft to `~/.local/share/brain/03-areas/assistant/reflections/drafts/YYYY-MM-DD <skill-name>.md`, using
   the run date. If that file exists, overwrite it.
 - The draft holds: the target file path, whether it is a new skill or an update, the evidence (which sessions or
   messages showed it, briefly, with dates), and the proposed text. For an update, quote the current lines and give the
@@ -83,7 +83,7 @@ and a session applies it.
   Draft: <draft path>.`
   Skill drafts count toward the same maximum number of new proposals.
 - Zero drafts is fine. Only draft when the evidence is clear.
-- Before drafting, list `~/.local/share/obsidian/03-areas/assistant/reflections/drafts/rejected/` if it exists and read
+- Before drafting, list `~/.local/share/brain/03-areas/assistant/reflections/drafts/rejected/` if it exists and read
   the rejected drafts. Do not propose the same change again unless the sessions show new evidence, and say what is new.
   Also, a draft may propose renaming a skill (kind: rename); use the same file and Todo format.
 

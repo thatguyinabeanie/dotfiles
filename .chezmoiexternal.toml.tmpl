@@ -17,3 +17,14 @@
     [".local/share/work-brain".pull]
         args = ["--ff-only"]
 {{- end }}
+
+{{- if ne .WORK_ENVIRONMENT true }}
+# brain: the personal brain repo (formerly "obsidian"). Not synced to the work Mac.
+# --ff-only so a pull can never merge over local commits.
+[".local/share/brain"]
+    type = "git-repo"
+    url = "git@github.com:thatguyinabeanie/obsidian-vault.git"
+    refreshPeriod = "168h"
+    [".local/share/brain".pull]
+        args = ["--ff-only"]
+{{- end }}

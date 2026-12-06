@@ -36,7 +36,7 @@ extra=()
 # shellcheck disable=SC1091  # installed by chezmoi
 . "$HOME/.local/lib/brains-conf.sh"
 brains_conf_load
-for d in "$WORK_BRAIN_DIR" "$HOME/.local/share/obsidian"; do
+for d in "$WORK_BRAIN_DIR" "$HOME/.local/share/brain"; do
   [ -n "$d" ] && [ -d "$d" ] && extra+=(--add-dir "$d")
 done
 

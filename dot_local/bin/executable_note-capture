@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VAULT="${OBSIDIAN_VAULT:-${XDG_DATA_HOME:-$HOME/.local/share}/obsidian}"
+VAULT="${BRAIN_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/brain}"
 INBOX_DIR="${VAULT}/00-inbox"
 
 mkdir -p "${INBOX_DIR}"

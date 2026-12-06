@@ -8,7 +8,7 @@
 #        brain-backup now [--dry-run]
 #        brain-backup vacation on|off|status
 #        brain-backup claude-pause on|off|status
-#   The personal vault (BRAIN_BACKUP_VAULT, ~/.local/share/obsidian) is synced on every run that
+#   The personal vault (BRAIN_BACKUP_VAULT, ~/.local/share/brain) is synced on every run that
 #   passes the guards below, hourly or "now": pull --rebase --autostash, add, commit
 #   "brain sync: <timestamp> (<host>)", push. It is skipped when .git/index.lock exists (another git
 #   is working) and aborted cleanly on a conflict. Its pre-commit hook (brain-gate) can refuse the

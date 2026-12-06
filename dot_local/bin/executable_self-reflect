@@ -44,7 +44,7 @@ esac
 
 STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/self-reflect"
 LAST_RUN_FILE="${STATE_DIR}/last-run-${CADENCE}"
-VAULT="${OBSIDIAN_VAULT:-${XDG_DATA_HOME:-$HOME/.local/share}/obsidian}"
+VAULT="${BRAIN_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/brain}"
 REFLECTIONS_DIR="${VAULT}/03-areas/assistant/reflections"
 TODO="${VAULT}/Todo.md"
 MEMORY_INDEX="$HOME/.claude/projects/-Users-gmendoza-source/memory/MEMORY.md"
@@ -297,7 +297,7 @@ claude -p \
   --add-dir "$VAULT" \
   --add-dir "$TMP" \
   --add-dir "$HOME/.claude/skills" \
-  --allowedTools "Read" "Write(~/.local/share/obsidian/03-areas/assistant/reflections/**)" "Edit(~/.local/share/obsidian/Todo.md)" \
+  --allowedTools "Read" "Write(~/.local/share/brain/03-areas/assistant/reflections/**)" "Edit(~/.local/share/brain/Todo.md)" \
   -- "$PROMPT" > "$TMP/claude-out.txt" 2> "$TMP/claude-err.txt" || {
     log "ERROR: claude exited non-zero: $(head -c 400 "$TMP/claude-err.txt" | tr '\n' ' ')"
     notify "Claude step failed, see ~/.local/log/self-reflect.log"

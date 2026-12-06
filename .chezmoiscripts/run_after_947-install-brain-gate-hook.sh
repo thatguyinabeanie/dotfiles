@@ -6,10 +6,10 @@
 #
 # Safe by design: it never overwrites a hook it did not write (it says so and carries on), never
 # fails the apply, and runs no git command against the vault.
-# Test override: BRAIN_GATE_VAULT points it at another repo (see the R2.4 test in the migration plan).
+# Test override: BRAIN_GATE_DIR points it at another repo (see the R2.4 test in the migration plan).
 set -uo pipefail
 
-VAULT="${BRAIN_GATE_VAULT:-$HOME/.local/share/obsidian}"
+VAULT="${BRAIN_GATE_DIR:-$HOME/.local/share/brain}"
 MARKER="# brain-gate-hook v1 (managed by chezmoi: .chezmoiscripts/run_after_947-install-brain-gate-hook.sh)"
 
 if [ ! -d "$VAULT/.git" ]; then
