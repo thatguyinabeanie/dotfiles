@@ -5,6 +5,7 @@ import { registerCommand } from "../registry.ts";
 import { collectAgentSessions } from "./agent-sessions.ts";
 import { collectGitActivity } from "./git-activity.ts";
 import { collectHabits } from "./habits.ts";
+import { registerPushLog } from "./git-push.ts";
 import type { Collector } from "./shared.ts";
 
 export const COLLECTORS: Record<string, Collector> = {
@@ -52,4 +53,6 @@ export async function runCollect(args: string[], config?: Config, env: Record<st
 
 export function registerCollect(): void {
   registerCommand("collect", "run a Stage 1 collector: collect <slug>", (args) => runCollect(args));
+  // The git-push collector is event-driven (the pre-push hook), so it is a subcommand and not a `collect` slug.
+  registerPushLog();
 }

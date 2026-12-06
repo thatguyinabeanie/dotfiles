@@ -77,7 +77,7 @@ export function repoCommits(sourceDir: string, repo: string, email: string, sinc
   return out;
 }
 
-function repoSession(repo: string): string {
+export function repoSession(repo: string): string {
   return repo.replace(/[^A-Za-z0-9._-]/g, "-") || "repo";
 }
 

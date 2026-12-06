@@ -27,6 +27,7 @@ Runbook: `~/.local/share/brain/03-areas/assistant/runbooks/Brain Auto.md`.
 | Distiller config | `dot_config/brain-distill/` (`env.tmpl`, `prompt.md`, `distill_ops.schema.json`), values from `.chezmoidata/automations.yaml` (`brain_distill`) |
 | State | `~/.local/state/assistant/` (locks, collector cursors, `distill/processed.json`, `distill/pending/`, `distill/applied/`, `distill/runs.log`) |
 | Scheduled jobs | `Library/LaunchAgents/com.user.collect-<slug>.plist.tmpl` and `com.user.brain-distill.plist.tmpl` |
+| Push log (event-driven, no job) | `src/collectors/git-push.ts` is the `brain-auto push-log` subcommand (not a `collect` slug, so overlapping pushes wait for a lock instead of being skipped). `.chezmoiscripts/run_after_954-install-push-log-hook.sh` installs a `pre-push` shim into each `~/source/*/.git/hooks` that has no other pre-push hook. The shim lists the commit subjects, then runs `brain-auto push-log` in the background and always exits 0. Notes: `<date>--git-push.md` |
 
 ## Add a collector
 
