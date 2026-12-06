@@ -1,0 +1,116 @@
+{{ template "skills/frontmatter.tmpl" (dict "name" "brain-auto" "root" .) }}
+
+# Maintain brain-auto
+
+This skill is for changing `brain-auto` itself. To run the distiller or review held items, use the
+`brain-distill` skill. To schedule a job, use the `local-automation` skill.
+
+Design and contracts: `~/.local/share/brain/03-areas/assistant/Two-Stage Brain Automation Plan.md`.
+Runbook: `~/.local/share/brain/03-areas/assistant/runbooks/Brain Auto.md`.
+
+## Architecture
+
+- **Stage 1, no AI:** collectors write `<brain>/daily/auto/<machine>/<date>--<slug>.md`.
+- **Stage 2, one swappable AI:** `brain-auto distill` sends the new Stage 1 text to one backend.
+  The backend only proposes `distill_ops@1` JSON. `brain-auto` validates and does every write.
+  The AI never writes files.
+
+## Where things live
+
+| Piece | Location (chezmoi source relative to `~/.local/share/chezmoi`) |
+|---|---|
+| Source | `dot_local/share/brain-auto/` (`src/cli.ts`, `src/registry.ts`, `src/lib/`, `src/collectors/`, `src/distill/`, `src/prune.ts`, `tests/`) |
+| Build hook | `.chezmoiscripts/run_onchange_after_948-build-brain-auto.sh.tmpl` (hashes `src/**/*.ts`, `package.json`, `tsconfig.json`) |
+| Binary | `~/.local/bin/brain-auto` (compiled with Bun, not edited by hand) |
+| Collector registry | `dot_config/assistant/collectors.json.tmpl` to `~/.config/assistant/collectors.json` |
+| Machine ID | `dot_config/assistant/machine.conf.tmpl` to `~/.config/assistant/machine.conf` |
+| Distiller config | `dot_config/brain-distill/` (`env.tmpl`, `prompt.md`, `distill_ops.schema.json`), values from `.chezmoidata/automations.yaml` (`brain_distill`) |
+| State | `~/.local/state/assistant/` (locks, collector cursors, `distill/processed.json`, `distill/pending/`, `distill/applied/`, `distill/runs.log`) |
+| Scheduled jobs | `Library/LaunchAgents/com.user.collect-<slug>.plist.tmpl` and `com.user.brain-distill.plist.tmpl` |
+
+## Add a collector
+
+1. **Registry entry.** In `collectors.json.tmpl` add `"<slug>": { "mode": ..., "brain": "{{ "{{ $brain }}" }}", "retention_days": 30, "version": 1 }`.
+   `$brain` is already `work` on work Macs and `personal` on home Macs. `mode` is `incremental`
+   or `snapshot`. The slug must be lowercase kebab-case.
+2. **Module** `src/collectors/<slug>.ts` exporting a `Collector` (type in `src/collectors/shared.ts`).
+   - Incremental: build `Entry` items and call `appendEntries` (entry markers, dedupe, cursors via
+     `readCursors` and `writeCursors`). Model it on `git-activity.ts`.
+   - Snapshot: render the whole body and call `upsertCollectorNote` from `src/lib/collector.ts`
+     (unchanged content hash means no write). Model it on `habits.ts`.
+   - Run text through `redactText` (`src/lib/redact.ts`) before it reaches a note. Return a one-line
+     summary with counts only.
+3. **Register** the collector in `COLLECTORS` in `src/collectors/index.ts`. A slug missing from
+   `collectors.json` fails with exit 2.
+4. **Source paths** for tests: read them through `sourcePaths` (env overrides such as
+   `BRAIN_AUTO_SOURCE_DIR`) so tests never touch real data.
+5. **Tests** in `tests/` with fixtures: idempotent second run, redaction, dry-run writes nothing.
+6. **Schedule** it with the `local-automation` skill (a `com.user.collect-<slug>` job running
+   `brain-auto collect <slug>`). Do not repeat its steps here.
+7. Rebuild and prove it (see "Prove a change").
+
+## Add or verify a distill backend
+
+1. Add an adapter to `BACKENDS` in `src/distill/backends.ts` (`name`, `enabled`, `note`, `build`).
+   Start with `enabled: false`.
+2. Verify every flag against the real CLI: `<cli> --help`. Do not guess flags. Give the backend no
+   write tools (no-tools or read-only sandbox mode) and keep it in the empty temp work dir.
+3. Run `brain-auto distill --test-backend <name> --model <model>`. It uses a throwaway fixture brain
+   and checks isolation, valid `distill_ops@1`, citations, grounded quotes, path jail, and
+   deterministic op ids. All checks must print PASS.
+4. Only then set `enabled: true` in `backends.ts`, and name the backend in
+   `.chezmoidata/automations.yaml` (`brain_distill.personal.backend` or `.work.backend`).
+   Codex is built but disabled until its conformance run passes.
+5. Rebuild, then `brain-auto distill --dry-run` before any real run.
+
+## Change retention or redaction
+
+- **Retention:** `retention_days` per collector in `collectors.json.tmpl`. `brain-auto prune` uses the
+  note frontmatter value first, then the registry, then 30. It never deletes undistilled notes.
+- **Redaction:** `src/lib/redact.ts` is shared by collectors and the distill applier. Change a regex
+  there, add a case to `tests/redact.test.ts`, and keep the order of rules.
+- **Leak words** come from `LEAK_WORDS` in `~/.config/assistant/brains.conf`. Never log or write a
+  matched word. Log counts only.
+
+## Safety invariants (never weaken)
+
+- Path jail: no write outside the brain, inside `daily/auto/`, `_reports/`, or any dot folder.
+- Leak scan and `redactWithCount` on every proposed payload; any hit rejects the op.
+- `evidence_quote` must appear verbatim in the cited input; otherwise the op goes to review.
+- Folder allowlist: `create_note` into an unknown folder is held, not created.
+- Sensitivity router: sensitive or rule-matched ops are never auto-applied (review queue).
+- Fail closed: backend failure or invalid JSON after one repair writes nothing.
+- Never write secrets. The AI never writes files; only `brain-auto` does.
+
+## Pitfalls
+
+- No top-level `await` in anything `cli.ts` imports. `bun build --compile --bytecode` rejects it.
+- Static imports only (no dynamic `import()`).
+- `package.json` has no dependencies, so `tsc` is not installed. Typecheck in a scratch copy with
+  `@types/bun` and `typescript` installed there, not in the repo.
+- Tests are written but run in CI, not locally.
+- Test against a scratch brain with the env overrides (below). Never the real brains.
+- `machine.conf` exists only after `chezmoi apply`. For scratch runs set `BRAIN_AUTO_MACHINE_ID`.
+- The build hook hashes `src/**/*.ts`: a new file under `src/` triggers a rebuild on the next apply.
+- Undo a distill run with `patch -R`, never git in `~/.local/share/brain`.
+
+Env overrides (verified in `src/lib/config.ts`, `src/collectors/shared.ts`, `src/distill/settings.ts`):
+`BRAIN_AUTO_PERSONAL_DIR`, `BRAIN_AUTO_STATE_DIR`, `BRAIN_AUTO_MACHINE_ID`, `BRAIN_AUTO_MACHINE_CONF`,
+`BRAIN_AUTO_COLLECTORS`, `BRAINS_CONF`, `BRAIN_AUTO_SOURCE_DIR`, `BRAIN_AUTO_CLAUDE_PROJECTS`,
+`BRAIN_AUTO_AGY_BRAIN`, `BRAIN_AUTO_GIT_EMAIL`, `BRAIN_AUTO_TODAY`, `BRAIN_DISTILL_CONFIG_DIR`,
+`BRAIN_DISTILL_PROMPT`, and `DISTILL_*` (for example `DISTILL_COMMAND` for a fake backend).
+
+## Prove a change
+
+1. Typecheck in a scratch copy (`@types/bun` and `typescript` installed there).
+2. Compile to a scratch outfile:
+   `bun build src/cli.ts --compile --bytecode --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile <scratch>`
+3. Run `<scratch> --help` from a directory holding a bogus `.env`, `bunfig.toml`, and `.python-version`.
+   It must print help and ignore all three.
+4. Run the changed command against a scratch brain twice. The second run must change nothing.
+5. `chezmoi apply --dry-run --force` exits 0 (the real build runs only on a real apply).
+6. Push and check CI for the tests.
+
+{{ template "skills/brain-guardrails.md" . }}
+
+If you change how this works, update this skill and its runbook (`runbooks/Brain Auto.md`).

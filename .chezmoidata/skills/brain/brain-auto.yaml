@@ -1,0 +1,5 @@
+skills:
+  brain-auto:
+    description: "Use when adding or changing a brain-auto collector, adding or verifying a distill backend, changing retention or redaction, or debugging brain-auto builds, typechecks, or scratch-brain test runs. For running the distiller day to day, use brain-distill instead."
+    group: brain
+    environments: [home, work]
