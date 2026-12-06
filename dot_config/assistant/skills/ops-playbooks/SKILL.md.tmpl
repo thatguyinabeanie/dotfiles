@@ -25,8 +25,14 @@ todo list verbatim, and finish with its `Proof` step before replying.
 
 ## Rules
 
+{{ if eq .WORK_ENVIRONMENT true -}}
 - The user's rules in `~/source/AGENTS.md` win over any pstack Autonomy text. Never post, message,
   comment, send email, or move a ticket without asking first.
+{{- else -}}
+- `~/source/AGENTS.md` says where pstack wins and where the user's rules win. Routine project posting
+  (for example PR descriptions and comments on the user's own repos) proceeds. Messages, emails or
+  posts to other people still get a confirmation first.
+{{- end }}
 - A playbook step marked `skip: <reason>` is skipped, and the reply states the reason.
 - The Obsidian runbook stays the source of truth. If a playbook and its runbook disagree,
   follow the runbook and tell the user.

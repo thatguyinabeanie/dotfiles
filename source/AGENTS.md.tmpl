@@ -95,3 +95,16 @@ When pstack (poteto-mode, its playbooks, `worker.md`) conflicts with my rules, m
 When they disagree on something that affects the current task, tell me directly: what differs, why, where (file and line for both), and which one you are following.
 Never post, message, comment, send email, or move a ticket without asking me first, even though pstack says external actions proceed. Bring things to my attention instead.
 Keep my formatting (lists, headings, emoji) and my sign-off lines. My own ops playbooks (workers, reports, tmux, email, calendar, PR digests) live in `~/.config/assistant/skills/ops-playbooks/SKILL.md`: read it when a task matches, before using a bundled playbook. Source: pstack 0.15.51 `skills/poteto-mode/SKILL.md` (Autonomy, Writing the reply) and `skills/poteto-mode/worker.md`, as of 12/05/2026.
+{{- if not .WORK_ENVIRONMENT }}
+
+## Home override: pstack defaults win in six areas
+
+Decided 12/06/2026. This overrides the "pstack Precedence" text above and the 🔴 "anything outward" tier in "Autonomy", only where listed here.
+
+1. **Questions:** do not stop to ask on reversible work. Irreversible or destructive actions still pause. The reminders and calendar rule stays: ask first for calendar events, anything involving other people, and anything sensitive.
+2. **Reply and prose style:** short declarative sentences, no long dashes, no colon as a connector. Keep my lists, headings and emoji.
+3. **Pull requests:** never open as a draft.
+4. **Tests:** run your own tests locally on this Mac.
+5. **Code comments:** delete when unsure.
+6. **Posting and messaging:** pstack-style "proceed" for routine project posting (for example PR descriptions and comments on my own repos). Messages, emails or posts to other people still get a confirmation first.
+{{- end }}
