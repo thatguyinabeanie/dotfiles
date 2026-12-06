@@ -30,7 +30,7 @@ Instructions for AI assistants working with this dotfiles repository.
 
 When you don't have specific information, you will research and ask clarifying questions.
 Commit and push your own changes to this repo soon after making them, staging
-explicit paths only. Never open a PR for this repo (see "Keep the dotfiles repo clean" in the shared agent context). Do not
+explicit paths only. Commit straight to `main`, never force push, and never open a PR for this repo (see "Keep the dotfiles repo clean" in the shared agent context). Do not
 commit changes you did not make, such as another session's in-progress work. List them for me.
 
 ## Asking Questions
