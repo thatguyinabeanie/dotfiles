@@ -6,11 +6,11 @@
 # A pane is closed only when ALL hold:
 #   1. its title is exactly "<name> · ✅ done" (the format claude-worker and
 #      the worker brief use; <name> matches [a-z0-9-]+)
-#   2. its report $WORK_BRAIN_DIR/.reports/<date>-<name>.md exists
+#   2. its report <brain>/.reports/<date>-<name>.md exists
 #      and is not empty (<date> defaults to today)
 #   3. it is not the caller's own pane ($TMUX_PANE)
-# (WORK_BRAIN_DIR comes from the optional local brains config, ~/.local/lib/brains-conf.sh.
-# Without it no pane can be matched to a report, so nothing is closed.)
+# (<brain> is WORK_BRAIN_DIR from the optional local brains config
+# (~/.local/lib/brains-conf.sh), else $BRAIN_DIR, else ~/.local/share/brain on home Macs.)
 # Panes whose titles don't have the worker format are never touched.
 #
 # Prints one line per worker-titled pane: "closed ..." or "kept ... (why)".
@@ -31,11 +31,8 @@ done
 # shellcheck disable=SC1091  # installed by chezmoi
 . "$HOME/.local/lib/brains-conf.sh"
 brains_conf_load
-if [ -z "$WORK_BRAIN_DIR" ]; then
-  echo "claude-reap: WORK_BRAIN_DIR is not configured (brains.conf); no reports to check, so nothing is closed" >&2
-  exit 0
-fi
-reports="$WORK_BRAIN_DIR/.reports"
+brain=${WORK_BRAIN_DIR:-${BRAIN_DIR:-$HOME/.local/share/brain}}
+reports="$brain/.reports"
 self=${TMUX_PANE:-}
 # Without the caller's pane ID we can't promise to spare it, so only a
 # dry run is allowed.

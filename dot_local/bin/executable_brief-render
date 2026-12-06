@@ -104,12 +104,13 @@ def main():
     model = a.model or spawn_model
     haiku = model == "haiku"
 
-    # Briefs and reports live under the work brain; without it there is nowhere to write them.
-    work_dir = brains_conf.load()["WORK_BRAIN_DIR"]
-    if not work_dir:
-        die("WORK_BRAIN_DIR is not set in the brains config (~/.config/assistant/brains.conf)")
-    reports = pathlib.Path(work_dir) / ".reports"
+    # Briefs and reports live under the work brain when configured; home Macs
+    # (no brains.conf) fall back to the personal brain.
     import os
+    work_dir = (brains_conf.load()["WORK_BRAIN_DIR"]
+                or os.environ.get("BRAIN_DIR")
+                or str(HOME / ".local/share/brain"))
+    reports = pathlib.Path(work_dir) / ".reports"
     orchestrator = a.orchestrator or os.environ.get("ORCHESTRATOR") or "orchestrator"
     report = a.report or str(reports / f"{a.date}-{a.name}.md")
 
