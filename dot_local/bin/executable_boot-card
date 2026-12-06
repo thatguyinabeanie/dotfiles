@@ -56,6 +56,10 @@ NAMEFILE="$HOME/.config/assistant/machine-name"
 [ -s "$NAMEFILE" ] && HOST="$(cat "$NAMEFILE") ($HOST)"
 echo "📇 Boot card · $(date '+%A %m/%d/%Y') · host $HOST · work machine: $WORK (\`defaults read com.chezmoi.config work_environment\`)"
 
+# --- open secret-scan alert (written by brain-secret-scan scan, removed by its next clean run) ----------
+SCAN_ALERT="$HOME/.local/state/assistant/brain-secret-scan/alert"
+[ -s "$SCAN_ALERT" ] && echo "🚨 Brain secret scan: $(head -1 "$SCAN_ALERT") (never print the values; runbook: Secret Scanning)"
+
 # rel_path <path>: a configured file path made absolute (relative paths sit under WORK_BRAIN_DIR).
 rel_path() { case "$1" in /*) printf '%s' "$1" ;; '') ;; *) printf '%s/%s' "$WORK_BRAIN" "$1" ;; esac; }
 

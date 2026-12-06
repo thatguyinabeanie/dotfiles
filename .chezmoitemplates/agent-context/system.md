@@ -61,7 +61,12 @@ copy. This replaces the old rule "never run git in `~/.local/share/brain`".
 - Commit and push brain changes soon after you write them. Batch them into logically grouped
   commits with clear messages, and stage explicit paths.
 - Run `git pull --rebase` before every push. Never force push. Never use `--no-verify`: the
-  `brain-gate` pre-commit hook must pass.
+  `brain-gate` and secret-scan pre-commit hooks and the secret-scan pre-push hook must pass.
+- Secrets never go in a brain (keep them in 1Password). The hooks scan every commit and push with
+  gitleaks, and a weekly job scans each brain's full history. If a scan flags something, treat it
+  as real until proven otherwise: never print, paste or quote the matched value, remove it, and
+  tell me. If a real secret was already pushed, rotate it first, because deleting the line does not
+  remove it from history. Runbook: brain `03-areas/assistant/runbooks/Secret Scanning.md`.
 - At the end of a session, commit leftover brain changes in logical groups, even ones another
   session made. Everything in the brain is mine, and unpushed notes are what is at risk.
 - Obsidian Git auto-commit is off so agents own the commit messages. Its pull-before-push stays on.

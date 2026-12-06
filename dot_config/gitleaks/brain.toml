@@ -1,0 +1,43 @@
+# Gitleaks config for the brains (personal vault and work brain), used by ~/.local/bin/brain-secret-scan.
+# Always passed with --config: gitleaks only finds a config through --config, GITLEAKS_CONFIG,
+# GITLEAKS_CONFIG_TOML or <target>/.gitleaks.toml (`gitleaks git --help`, gitleaks 8.30.1).
+#
+# Why not ~/.config/gitleaks/config.toml: its allowlist regex (?i)example|test|mock|dummy drops any
+# finding whose secret contains one of those words. Notes are prose, so this file has no regex allowlist.
+# The default rules already catch Anthropic, OpenAI, GitHub, AWS, Slack, Atlassian, npm, GCP keys, JWTs,
+# private keys, 1Password service-account tokens and 1Password account Secret Keys (tested with fake
+# tokens built at runtime, 12/05/2026). The two rules below cover what the defaults missed.
+title = "Brain secret scan"
+
+[extend]
+useDefault = true
+
+# Binary and media files only. Text notes are always scanned.
+[[allowlists]]
+description = "Binary and media attachments"
+paths = [
+    '''(?i)\.(png|jpe?g|gif|webp|heic|ico|svg|pdf|zip|gz|mp3|mp4|mov|m4a|wav|woff2?|ttf|otf)$''',
+]
+
+# Claude OAuth tokens (sk-ant-oat01-...) are not in the default anthropic rules (8.30.1). This matches
+# any sk-ant-<word><2 digits>- token, so a future prefix is caught too. An api03 or admin01 key may also
+# hit the default rule: two findings for one key is fine.
+[[rules]]
+id = "anthropic-any-token"
+description = "Anthropic token of any kind (API, admin, OAuth)"
+regex = '''\b(sk-ant-[a-z]{2,12}\d{2}-[A-Za-z0-9_\-]{32,})'''
+secretGroup = 1
+keywords = ["sk-ant-"]
+
+# Prose such as "the wifi password is Xy7...". The default generic rule needs "password:" or "=".
+# Narrow on purpose: 10+ characters with no spaces, an entropy floor, and stopwords, so
+# "the password is in 1Password" or "password is required" pass.
+[[rules]]
+id = "prose-password"
+description = "A password, passcode or passphrase written out in a sentence"
+regex = '''(?i)\b(?:password|passcode|passphrase)\s+(?:is|was|=|:)\s+["'`]?([^\s"'`]{10,})'''
+secretGroup = 1
+entropy = 3.0
+keywords = ["password", "passcode", "passphrase"]
+[[rules.allowlists]]
+stopwords = ["1password", "keychain", "bitwarden", "required", "redacted", "rotated", "<", "{{", "$"]

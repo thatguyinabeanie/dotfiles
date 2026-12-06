@@ -33,9 +33,10 @@ The fast "save everything now" path on the personal home Mac.
    2. Group the changes logically (for example by folder or topic). For each group, stage explicit
       paths with `git add -- <paths>` (never `git add -A`) and commit with a clear message.
    3. `git -C ~/.local/share/brain pull --rebase`, then `git -C ~/.local/share/brain push`.
-   4. Never force push and never use `--no-verify`: the `brain-gate` pre-commit hook must pass. If
-      the hook refuses a commit, a rebase conflicts, or the push is rejected, say so plainly and
-      stop.
+   4. Never force push and never use `--no-verify`: the `brain-gate` and secret-scan hooks must
+      pass. If a hook refuses a commit or push, a rebase conflicts, or the push is rejected, say so
+      plainly and stop. A secret-scan refusal names the rule and file only: never print or quote
+      the matched value.
 
 Then report in a few lines what step 1 wrote and the commit hashes pushed in step 2, confirmed with
 `git -C ~/.local/share/brain log --oneline -5` and
