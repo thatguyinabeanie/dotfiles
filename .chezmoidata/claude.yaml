@@ -268,6 +268,19 @@ claude_settings:
             command: |-
               bash ~/.claude/hooks/style-reminder.sh
 
+  # Home Macs (WORK_ENVIRONMENT false) get this generic block instead of the Civis one below.
+  # Picked in dot_claude/modify_settings.json.
+  autoModeHome:
+    # "$defaults" keeps the built-in slots (prod heuristics, sensitive data, IaC scopes). The
+    # lines after it only ADD to them, so none repeats a default slot with a conflicting value.
+    environment:
+      - "$defaults"
+      - "**Additional trusted repos**: any git repo under `~/source/`, including worktrees in `.claude/worktrees/` or `.worktrees/`"
+      - "**Default / protected branches**: main, assume protected"
+      - "**Additional CLIs**: chezmoi (dotfile manager, routine); mise; herdr; ccr"
+      - "**Routine under user prefix**: git workflow aliases (gs, gd, gpl, gco, gp, gwts, gwtrm, gcob) are routine"
+
+  # Work machines (WORK_ENVIRONMENT true) only.
   autoMode:
     environment:
       - "### Org-wide"

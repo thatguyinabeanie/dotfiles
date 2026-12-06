@@ -96,8 +96,13 @@
 {{-   end -}}
 {{- end -}}
 {{- $_ = set $settings "hooks" $hooks -}}
-{{- /* autoMode is replaced wholesale, so removed entries stay removed. */ -}}
-{{- $_ = set $settings "autoMode" $.claude_settings.autoMode -}}
+{{- /* autoMode is replaced wholesale, so removed entries stay removed. The Civis work
+       text only goes onto work machines; home Macs get the generic autoModeHome. */ -}}
+{{- if eq $.WORK_ENVIRONMENT true -}}
+{{-   $_ = set $settings "autoMode" $.claude_settings.autoMode -}}
+{{- else -}}
+{{-   $_ = set $settings "autoMode" $.claude_settings.autoModeHome -}}
+{{- end -}}
 {{- /*
   claude_plugins is MERGED, never replaced: enabledPlugins and extraKnownMarketplaces hold
   entries Claude Code writes at runtime. Only the entries listed in the YAML are set.
