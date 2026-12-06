@@ -23,6 +23,21 @@ AGENTS.md; the repo's file wins where they differ.
   current as the branch grows. Mark it ready only when I ask.
 - In stacked work, push each layer's fix as it lands instead of batching fixes into one restack.
 
+### Keep the dotfiles repo clean (every agent)
+
+The chezmoi source repo (`~/.local/share/chezmoi`) should have as few uncommitted changes as
+possible. This applies to every agent (Claude, Antigravity, Codex, opencode, Gemini CLI,
+subagents, and workers), and it is my standing approval to commit and push there.
+
+- After you change anything in the dotfiles repo, commit and push soon after, once its checks
+  pass (`chezmoi apply --dry-run`, plus lint and typecheck for what you touched).
+- Plans that change the dotfiles repo include the commit and push steps, so the tree is clean at
+  the end of the plan.
+- Stage explicit paths only, never `git add -A`: the tree often holds another session's
+  in-progress work. Leave changes you did not make alone, and list them for me instead.
+- Work on a branch, not `main`. Push it and open a draft PR (the push rules above apply).
+- One committer at a time. When you orchestrate subagents, you make the commits and they do not.
+
 ### "Done" means CI is green
 
 The org policy says to run tests before calling work complete. CI is where tests run, so work is

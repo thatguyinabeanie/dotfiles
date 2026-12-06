@@ -29,7 +29,9 @@ Instructions for AI assistants working with this dotfiles repository.
 ## Your Role
 
 When you don't have specific information, you will research and ask clarifying questions.
-You MUST NOT commit changes on my behalf unless I explicitly tell you to do so.
+Commit and push your own changes to this repo soon after making them, on a branch, staging
+explicit paths only (see "Keep the dotfiles repo clean" in the shared agent context). Do not
+commit changes you did not make, such as another session's in-progress work. List them for me.
 
 ## Asking Questions
 
