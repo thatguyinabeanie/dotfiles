@@ -5,7 +5,13 @@
     name = {{ .git.config.name }}
     email = {{ .git.config.email }}
 {{- if and (eq .chezmoi.os "darwin") (eq .PERSONAL_ENVIRONMENT true) }}
+{{- /* A local signing-only key means no 1Password is needed to sign. Machines without the key keep the 1Password key. */}}
+{{- $localKey := print .chezmoi.homeDir "/.ssh/git_signing_ed25519" }}
+{{- if stat $localKey }}
+    signingkey = {{ $localKey }}
+{{- else }}
     signingkey = {{ .git.config.signing_key }}
+{{- end }}
 
 [commit]
     gpgsign = true
@@ -16,6 +22,16 @@
 
 [commit]
     gpgsign = false
+{{- end }}
+
+{{- /* GitHub HTTPS auth through the GitHub CLI login (same as `gh auth setup-git`), so pulls do not need 1Password. */}}
+{{- $gh := lookPath "gh" }}
+{{- if $gh }}
+{{ range list "https://github.com" "https://gist.github.com" }}
+[credential "{{ . }}"]
+    helper =
+    helper = !{{ $gh }} auth git-credential
+{{ end }}
 {{- end }}
 
 [push]
