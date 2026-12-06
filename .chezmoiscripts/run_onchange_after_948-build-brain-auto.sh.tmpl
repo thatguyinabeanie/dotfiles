@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+{{- if eq .chezmoi.os "darwin" }}
+# Compiles brain-auto (Bun + TypeScript) into ~/.local/bin/brain-auto. Reruns when any source file changes.
+# Runs after files are applied, so the deployed copy under ~/.local/share/brain-auto is current.
+# Not run by `chezmoi apply --dry-run` (chezmoi skips scripts in dry-run mode).
+{{- range glob (printf "%s/dot_local/share/brain-auto/src/**/*.ts" .chezmoi.sourceDir) }}
+# {{ . | base }} hash: {{ include . | sha256sum }}
+{{- end }}
+# package.json hash: {{ include "dot_local/share/brain-auto/package.json" | sha256sum }}
+# tsconfig.json hash: {{ include "dot_local/share/brain-auto/tsconfig.json" | sha256sum }}
+set -euo pipefail
+
+src="{{ .chezmoi.homeDir }}/.local/share/brain-auto"
+out="{{ .chezmoi.homeDir }}/.local/bin/brain-auto"
+bun="{{ .chezmoi.homeDir }}/.local/share/mise/installs/bun/latest/bin/bun"
+
+mkdir -p "$(dirname "$out")"
+
+# Prefer the mise-installed Bun 1.4.5; fall back to mise resolving it. Never use ~/.bun/bin/bun (older).
+if [ -x "$bun" ]; then
+  run_bun=("$bun")
+elif command -v mise > /dev/null 2>&1; then
+  run_bun=(mise x bun -- bun)
+else
+  echo "brain-auto: Bun not found (expected $bun or mise); skipping build" >&2
+  exit 1
+fi
+
+# Build to a temp file, then rename, so a failed build never leaves a half-written binary.
+tmp="$out.new.$$"
+trap 'rm -f "$tmp"' EXIT
+cd "$src"
+# The --no-compile-autoload flags stop the binary reading .env or bunfig.toml from whatever repo it runs in.
+"${run_bun[@]}" build src/cli.ts --compile --bytecode --no-compile-autoload-dotenv --no-compile-autoload-bunfig --outfile "$tmp"
+mv -f "$tmp" "$out"
+echo "brain-auto built: $out"
+{{- end }}

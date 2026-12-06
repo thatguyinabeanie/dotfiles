@@ -1,0 +1,10 @@
+{
+  "name": "brain-auto",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Two-stage brain automation CLI (Stage 1 collectors, Stage 2 distiller). Bun built-ins only, no dependencies.",
+  "scripts": {
+    "typecheck": "bun x tsc --noEmit"
+  }
+}

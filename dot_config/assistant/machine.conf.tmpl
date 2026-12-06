@@ -1,0 +1,7 @@
+# Rendered by chezmoi. Stable ID of this machine for brain-auto note paths (daily/auto/<machine>/...).
+# Lowercase kebab-case, never the friendly hostname. Read by brain-auto (src/lib/config.ts).
+{{- if eq .WORK_ENVIRONMENT true }}
+MACHINE_ID=work-mac
+{{- else }}
+MACHINE_ID=home-mac
+{{- end }}
