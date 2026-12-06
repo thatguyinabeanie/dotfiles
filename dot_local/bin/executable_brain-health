@@ -9,7 +9,7 @@ Read-only. It never writes to a brain and never runs a git command that writes
 (every git call sets GIT_OPTIONAL_LOCKS=0, and nothing fetches). No network, no AI.
 Python 3 standard library only; `rich` draws the tables when it is installed, and a
 plain-text renderer takes over when it is not (or with --plain, or when piped).
-Runbook: ~/.local/share/obsidian/03-areas/assistant/runbooks/Brain Health.md
+Runbook: ~/.local/share/brain/03-areas/assistant/runbooks/Brain Health.md
 Optional local config (${BRAINS_CONF:-~/.config/assistant/brains.conf}, via ~/.local/lib/brains_conf.py):
 WORK_BRAIN_DIR and SHARED_BRAIN_DIR. A brain whose directory is unset is left out of every section.
 The "Work cards" section checks every file under the vault's work/ folder with the same rules as the
@@ -82,7 +82,7 @@ QUEST_MAX = 6  # check-generated quests shown in the dungeon view (the rest is a
 # counts in every section agree (the vault holds .md files under .claude and .superpowers).
 SKIP_DIRS = {".git", ".tools", ".reports", ".obsidian", ".claude", ".superpowers", ".trash", "node_modules", "archive"}
 
-OBSIDIAN = f"{HOME}/.local/share/obsidian"
+OBSIDIAN = f"{HOME}/.local/share/brain"
 CONF = brains_conf.load()
 WORK = CONF["WORK_BRAIN_DIR"]
 SHARED = CONF["SHARED_BRAIN_DIR"]
@@ -209,15 +209,40 @@ def read_frontmatter(fp):
     return fm
 
 
-def scan_notes(root):
+# Machine-written paths (relative to a brain): Stage 1 captures and generated reports. They are not
+# human notes, so they stay out of orphan counts and missing-type warnings.
+MACHINE_PREFIXES = ("daily/auto/", "_reports/")
+
+
+def is_machine_path(rel):
+    return rel.replace(os.sep, "/").startswith(MACHINE_PREFIXES)
+
+
+def human_only(items):
+    """Drop machine-written paths from a link_lint result list (entries are paths, or tuples led by one)."""
+    def path_of(x):
+        return str(x[0] if isinstance(x, (tuple, list)) and x else x)
+    return [x for x in items if not is_machine_path(path_of(x))]
+
+
+def scan_notes(root, include_machine=False):
+    """Human notes as (stem, frontmatter). Machine-written paths are skipped unless include_machine."""
     notes = []
     for dp, dns, fns in os.walk(root):
         dns[:] = [d for d in dns if d not in SKIP_DIRS]
         for fn in fns:
             if fn.endswith(".md"):
                 fp = os.path.join(dp, fn)
+                if not include_machine and is_machine_path(os.path.relpath(fp, root)):
+                    continue
                 notes.append((fn[:-3], read_frontmatter(fp)))
     return notes
+
+
+def count_stage1(root):
+    """Stage 1 notes: .md files under daily/auto/ (informational; 0 is normal)."""
+    base = os.path.join(root, "daily", "auto")
+    return sum(1 for _, _, fns in os.walk(base) for fn in fns if fn.endswith(".md"))
 
 
 def schema_facts(notes):
@@ -489,14 +514,16 @@ def collect():
         else:
             try:
                 r = ll.analyze(b["path"])
-                wl, br, am, iso = r["total"], len(r["broken"]), len(r["ambiguous"]), len(r["isolated"])
+                isolated, orphans = human_only(r["isolated"]), human_only(r["orphans"])
+                wl, br, am, iso = r["total"], len(r["broken"]), len(r["ambiguous"]), len(isolated)
                 if wl == 0:
                     link_rows.append(row(NA, [name, len(r["files"]), 0, "-", "-", "-"], dict(name=name, wikilinks=0)))
                 else:
                     st = FAIL if (br or am or iso > T["orphans_fail"]) else (WARN if iso >= T["orphans_warn"] else OK)
                     link_rows.append(row(st, [name, len(r["files"]), wl, br, am, iso],
                                          dict(name=name, notes=len(r["files"]), wikilinks=wl, broken=br, ambiguous=am,
-                                              orphans_isolated=iso, orphans_zero_inbound=len(r["orphans"]))))
+                                              orphans_isolated=iso, orphans_zero_inbound=len(orphans),
+                                              stage1_notes=count_stage1(b["path"]))))
             except Exception as e:
                 link_rows.append(row(WARN, [name, n, f"lint error: {type(e).__name__}", "", "", ""], dict(name=name)))
 

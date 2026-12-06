@@ -167,7 +167,6 @@
 .config/zsh/aliases/modern-cli.zsh
 .config/zsh/aliases/navigation.zsh
 .config/zsh/aliases/tmux.zsh
-.config/zsh/functions/agents.zsh
 .config/zsh/functions/claude.zsh
 .config/zsh/functions/dots-install.zsh
 .config/zsh/functions/git-cleanup.zsh

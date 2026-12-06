@@ -56,7 +56,7 @@ import brains_conf  # noqa: E402
 HOME = os.path.expanduser("~")
 CONF = brains_conf.load()
 WORK = CONF["WORK_BRAIN_DIR"]
-PERSONAL = f"{HOME}/.local/share/obsidian"
+PERSONAL = f"{HOME}/.local/share/brain"
 
 # Folders that are not notes. SKIP_DIRS matches brain-health (so counts agree there). LINT_SKIP
 # is link_lint.py's own list: the set of files a wikilink can resolve to.
@@ -71,6 +71,10 @@ GENERATED_ROOT = {"Index.md", "AGENTS.md", "CLAUDE.md"}
 # "Lint accepts either"), plus the type values already in use in the brains.
 KNOWN_TYPES = {"project", "resource", "area", "person", "index", "hub", "design", "research", "report",
                "daily", "daily-notes", "feed", "digest", "runbook"}
+
+# Machine-written paths (relative to a brain): Stage 1 captures and generated reports. They are not
+# human notes, so they never count as missing an id or type.
+MACHINE_PREFIXES = ("daily/auto/", "_reports/")
 
 RECENT_DAYS = 14
 TOP_TAGS = 15
@@ -259,7 +263,8 @@ class Brain:
                 L.append("- (none)")
         L.append("")
 
-        miss = sorted((f for f, fm in notes if "id" not in fm or not note_type(fm)), key=str.lower)
+        miss = sorted((f for f, fm in notes
+                      if ("id" not in fm or not note_type(fm)) and not f.startswith(MACHINE_PREFIXES)), key=str.lower)
         L += [f"### Missing id or type ({len(miss)} notes)", "",
               "Rule: a note needs an `id` property and a type (property or known type tag). "
               f"First {MISSING_CAP}, by path.", ""]
