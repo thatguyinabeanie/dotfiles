@@ -1,3 +1,11 @@
+.claude/skills/jira-epic-breakdown
+.claude/skills/jira-tickets
+.config/assistant/skills/jira-epic-breakdown/SKILL.md
+.config/assistant/skills/jira-tickets/SKILL.md
+.config/assistant/skills/ops-playbooks/playbooks/brain-backup.md
+.config/assistant/skills/ops-playbooks/playbooks/digest-prs-and-jira.md
+.config/assistant/skills/ops-playbooks/playbooks/label-email.md
+.config/assistant/skills/ops-playbooks/playbooks/schedule-calendar-blocks.md
 .config/brain-backup/env
 .config/brain-backup/prompt.md
 .config/gh-dash/config.yml
