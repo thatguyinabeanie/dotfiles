@@ -79,7 +79,9 @@ _dots_mise_install() {
   DOTS_CHANGED=1
 
   for tool in "${missing[@]}"; do
-    if mise which "$tool" >/dev/null 2>&1; then
+    # `mise which` takes a binary name, so a backend spec like github:owner/repo always fails
+    # it even after a good install. Check the install list instead.
+    if _dots_mise_is_installed "$tool"; then
       log_install_result "ok" "$tool"
     else
       log_install_result "fail" "$tool"
