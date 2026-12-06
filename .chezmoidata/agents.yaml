@@ -40,6 +40,12 @@ agents:
     installer: [brew_cask]
     description: "OpenCode desktop app (AI coding agent client)"
 
+  # Source: https://github.com/pingdotgg/t3code README (macOS: brew install --cask t3-code),
+  # https://formulae.brew.sh/cask/t3-code (cask 0.1.14, as of 12/05/2026)
+  - name: t3-code
+    installer: [brew_cask]
+    description: "T3 Code desktop app (GUI control plane for coding agents)"
+
   # Deployment and infrastructure tools
   - name: vercel
     installer: [npm]
