@@ -1,6 +1,6 @@
 ## Guardrails
 
-- **Re-read before editing:** Other sessions and Obsidian Git edit these files concurrently. Always re-read the target file right before making a small, targeted edit. Never rewrite the whole file.
+- **Re-read before editing:** Other sessions edit these files concurrently. Always re-read the target file right before making a small, targeted edit. Never rewrite the whole file.
 - **No secrets:** Never write API keys, tokens, passwords, or pasted credentials into any brain note.
   The brain's pre-commit and pre-push hooks run a gitleaks secret scan (`brain-secret-scan`). If it
   refuses, treat the finding as real: never print, paste or quote the matched value, never

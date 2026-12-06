@@ -69,7 +69,8 @@ copy. This replaces the old rule "never run git in `~/.local/share/brain`".
   remove it from history. Runbook: brain `03-areas/assistant/runbooks/Secret Scanning.md`.
 - At the end of a session, commit leftover brain changes in logical groups, even ones another
   session made. Everything in the brain is mine, and unpushed notes are what is at risk.
-- Obsidian Git auto-commit is off so agents own the commit messages. Its pull-before-push stays on.
+- Obsidian Git stays disabled (decided 12/06/2026). Agents commit and push the brain and own the
+  commit messages.
 
 ## Authenticated Services: MCP Fallbacks
 
