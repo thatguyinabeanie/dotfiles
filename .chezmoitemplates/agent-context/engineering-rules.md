@@ -35,7 +35,8 @@ subagents, and workers), and it is my standing approval to commit and push there
   the end of the plan.
 - Stage explicit paths only, never `git add -A`: the tree often holds another session's
   in-progress work. Leave changes you did not make alone, and list them for me instead.
-- Work on a branch, not `main`. Push it and open a draft PR (the push rules above apply).
+- Do not open a PR for this repo. This applies only to the chezmoi dotfiles repo; every other
+  repo keeps the draft-PR rules above.
 - One committer at a time. When you orchestrate subagents, you make the commits and they do not.
 
 ### "Done" means CI is green
