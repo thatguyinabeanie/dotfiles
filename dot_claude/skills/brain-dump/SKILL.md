@@ -14,7 +14,7 @@ this skill is the explicit "do it now" pass.
 | Brain | Path | Holds |
 |---|---|---|
 | Personal work | directory set in `~/.config/assistant/brains.conf` (`WORK_BRAIN_DIR`) | Private work thinking: projects, people (work facts only), me (goals, meetings, history), machine setup, daily summaries |
-| Personal | `~/.local/share/obsidian` | Personal life, personal projects, Todo, assistant setup (`03-areas/assistant/`), anything not about work |
+| Personal | `~/.local/share/brain` | Personal life, personal projects, Todo, assistant setup (`03-areas/assistant/`), anything not about work |
 | Shared work | the shared work knowledge repo (`SHARED_BRAIN_DIR` in `~/.config/assistant/brains.conf`) | Work system knowledge written for teammates. Not cloned here yet: list items for it in the report instead of writing |
 
 Routing rules, in order:
@@ -23,6 +23,10 @@ Routing rules, in order:
 2. Anything else about the user's work → personal work brain.
 3. Everything else → personal brain.
 4. Not sure → personal work brain's `daily/` note for today, tagged `#triage`.
+
+If a decision is a standing invariant that a fresh agent would plausibly violate by default (and
+contains no secrets or private details), also propose promoting a short rule into
+`.chezmoitemplates/agent-context/` (chezmoi) rather than leaving it brain-only.
 
 ## Steps
 
@@ -41,7 +45,7 @@ Routing rules, in order:
 ## Never
 
 - Write secrets, tokens, or pasted keys into any brain, even partially.
-- Run git in `~/.local/share/obsidian` (Obsidian Git syncs it).
+- Run git in `~/.local/share/brain` (Obsidian Git syncs it).
 - Push the work brain or the shared brain without asking.
 - Copy whole connector outputs (emails, Slack threads, page dumps); summarize and link instead.
 - Use em-dashes. Use US dates.

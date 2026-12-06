@@ -20,5 +20,12 @@
 
   "mcp": {
 
+  },
+
+  "permission": {
+    "external_directory": {
+      "~/.local/share/brain/**": "allow"{{- if eq .WORK_ENVIRONMENT true }},
+      "~/.local/share/work-brain/**": "allow"{{- end }}
+    }
   }
 }

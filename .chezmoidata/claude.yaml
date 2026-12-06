@@ -250,56 +250,23 @@ claude_plugins:
 # as of 12/05/2026). Note: /autocompact saves per-model values, which the next apply resets.
 claude_auto_compact_window: 500000
 
-# Replaced wholesale on apply (not merged), so removing an entry here removes it from the
-# live file. Hook entries keep the matcher each one had in the live file.
+# Managed hooks (boot-card, style-reminder) are sourced here; ClaudeBar hooks (`__claudebar_hook`)
+# are owned by the ClaudeBar app and preserved on disk by dot_claude/modify_settings.json.
+# autoMode is replaced wholesale on apply.
 claude_settings:
   hooks:
     SessionStart:
-      - matcher: ".*"
-        hooks:
-          - type: command
-            command: &claudebar_hook |-
-              __claudebar_hook() { [ "$CLAUDEBAR_PROBE" = "1" ] && return 0; PORT=$(cat "$HOME/.claude/claudebar-hook-port" 2>/dev/null || echo 19847); cat | curl -s -X POST "http://localhost:${PORT}/hook" -H 'Content-Type: application/json' -d @- > /dev/null 2>&1 & }; __claudebar_hook
       # Boot card: plain-text stdout becomes session context. Skips `resume` and `fork`
       # because the earlier card is already in that transcript; `compact` re-adds it.
       - matcher: "startup|clear|compact"
         hooks:
           - type: command
             command: "$HOME/.local/bin/boot-card"
-    SessionEnd:
-      - matcher: ".*"
-        hooks:
-          - type: command
-            command: *claudebar_hook
-    Stop:
-      - matcher: ".*"
-        hooks:
-          - type: command
-            command: *claudebar_hook
-    SubagentStart:
-      - matcher: ".*"
-        hooks:
-          - type: command
-            command: *claudebar_hook
-    SubagentStop:
-      - matcher: ".*"
-        hooks:
-          - type: command
-            command: *claudebar_hook
-    TaskCompleted:
-      - matcher: ".*"
-        hooks:
-          - type: command
-            command: *claudebar_hook
     UserPromptSubmit:
       - hooks:
           - type: command
             command: |-
               bash ~/.claude/hooks/style-reminder.sh
-      - matcher: ".*"
-        hooks:
-          - type: command
-            command: *claudebar_hook
 
   autoMode:
     environment:

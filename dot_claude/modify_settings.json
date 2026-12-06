@@ -2,11 +2,15 @@
 {{- /*
   Sets ONLY these keys from .chezmoidata/claude.yaml in ~/.claude/settings.json:
     - permissions.allow, permissions.deny, permissions.ask (merged into the existing object)
-    - hooks, autoMode (replaced wholesale, so stale entries are dropped)
+    - permissions.additionalDirectories: merges the brain dir(s) while preserving any other
+      existing entries
+    - hooks: sets chezmoi-managed hooks from claude_settings.hooks while preserving any
+      app-owned `__claudebar_hook` groups already on disk
+    - autoMode (replaced wholesale, so stale entries are dropped)
     - enabledPlugins, extraKnownMarketplaces: only the entries listed in claude_plugins are
       set (merged; every other entry survives)
   Passes through untouched: permissions.defaultMode, disableAutoMode,
-  disableBypassPermissionsMode, additionalDirectories, and every other top-level key.
+  disableBypassPermissionsMode, and every other top-level key.
 
   Claude Code writes this file itself at runtime (theme, model, effortLevel,
   enabledPlugins, outputStyle, ...). A normal managed file would make `chezmoi apply`
@@ -25,9 +29,10 @@
 {{- end -}}
 {{- /*
   Merge into the EXISTING permissions object rather than replacing it. Sibling keys
-  (defaultMode, disableAutoMode, disableBypassPermissionsMode, additionalDirectories) are deliberate
-  security posture and must survive; replacing the whole object would silently reset them.
-  Only allow, deny, and ask are sourced from the repo.
+  (defaultMode, disableAutoMode, disableBypassPermissionsMode) are deliberate security
+  posture and must survive; replacing the whole object would silently reset them.
+  allow, deny, and ask are sourced from the repo; additionalDirectories merges the brain
+  dir(s) into any existing list.
 */ -}}
 {{- $permissions := dict -}}
 {{- with index $settings "permissions" -}}
@@ -36,9 +41,62 @@
 {{- $_ := set $permissions "allow" $.claude_permissions.allow -}}
 {{- $_ = set $permissions "deny" $.claude_permissions.deny -}}
 {{- $_ = set $permissions "ask" $.claude_permissions.ask -}}
+{{- $addDirs := list -}}
+{{- with index $permissions "additionalDirectories" -}}
+{{-   $addDirs = . -}}
+{{- end -}}
+{{- $brains := list (joinPath $.chezmoi.homeDir ".local/share/brain") -}}
+{{- if eq $.WORK_ENVIRONMENT true -}}
+{{-   $brains = append $brains (joinPath $.chezmoi.homeDir ".local/share/work-brain") -}}
+{{- end -}}
+{{- range $b := $brains -}}
+{{-   if not (has $b $addDirs) -}}
+{{-     $addDirs = append $addDirs $b -}}
+{{-   end -}}
+{{- end -}}
+{{- $_ = set $permissions "additionalDirectories" $addDirs -}}
 {{- $_ = set $settings "permissions" $permissions -}}
-{{- /* hooks and autoMode are replaced, not merged: this is how removed hooks stay removed. */ -}}
-{{- $_ = set $settings "hooks" $.claude_settings.hooks -}}
+{{- /*
+  hooks: chezmoi owns the hooks declared in claude_settings.hooks (boot-card, style-reminder);
+  any existing hook group containing `__claudebar_hook` is preserved as app-owned runtime state
+  so ClaudeBar updates are never overwritten on `chezmoi apply`.
+*/ -}}
+{{- $hooks := dict -}}
+{{- range $event, $groups := $.claude_settings.hooks -}}
+{{-   $copy := list -}}
+{{-   range $g := $groups -}}
+{{-     $copy = append $copy $g -}}
+{{-   end -}}
+{{-   $_ = set $hooks $event $copy -}}
+{{- end -}}
+{{- with index $settings "hooks" -}}
+{{-   range $event, $groups := . -}}
+{{-     $kept := list -}}
+{{-     with index $hooks $event -}}
+{{-       $kept = . -}}
+{{-     end -}}
+{{-     range $group := $groups -}}
+{{-       $isClaudeBar := false -}}
+{{-       with index $group "hooks" -}}
+{{-         range $h := . -}}
+{{-           with index $h "command" -}}
+{{-             if contains "__claudebar_hook" . -}}
+{{-               $isClaudeBar = true -}}
+{{-             end -}}
+{{-           end -}}
+{{-         end -}}
+{{-       end -}}
+{{-       if $isClaudeBar -}}
+{{-         $kept = append $kept $group -}}
+{{-       end -}}
+{{-     end -}}
+{{-     if gt (len $kept) 0 -}}
+{{-       $_ = set $hooks $event $kept -}}
+{{-     end -}}
+{{-   end -}}
+{{- end -}}
+{{- $_ = set $settings "hooks" $hooks -}}
+{{- /* autoMode is replaced wholesale, so removed entries stay removed. */ -}}
 {{- $_ = set $settings "autoMode" $.claude_settings.autoMode -}}
 {{- /*
   claude_plugins is MERGED, never replaced: enabledPlugins and extraKnownMarketplaces hold

@@ -1,0 +1,15 @@
+{{- $pstack := (index .claude_plugins.marketplaces "cursor-plugins").source -}}
+["pstack"]
+type = "archive"
+url = "https://github.com/{{ $pstack.repo }}/archive/{{ $pstack.ref }}.tar.gz"
+exact = true
+stripComponents = 4
+include = [
+  "*/harness/pstack/claude-code/LICENSE",
+  "*/harness/pstack/claude-code/README.md",
+  "*/harness/pstack/claude-code/plugin.json",
+  "*/harness/pstack/claude-code/agents",
+  "*/harness/pstack/claude-code/agents/comment-sicko.md",
+  "*/harness/pstack/claude-code/docs/**",
+  "*/harness/pstack/claude-code/skills/**",
+]

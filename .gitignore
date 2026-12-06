@@ -15,6 +15,9 @@
 !dot_config/opencode/*/*.md
 !dot_claude/rules/*.md
 !dot_claude/skills/*/*.md
+!.chezmoitemplates/agent-context/*.md
+!dot_gemini/config/agents/*.md
+!dot_gemini/config/rules/*.md
 !.claude/hookify.*.local.md
 !.opencode/**
 ./*.sh

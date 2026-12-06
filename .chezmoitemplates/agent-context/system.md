@@ -1,0 +1,83 @@
+## Home Directory
+
+- Never create files or folders directly in my home directory (`~`), even when a skill or tool
+  defaults to the current directory. (`~` holds sensitive files such as `~/mise.toml`, `~/.ssh/`,
+  `~/.aws/`, and `~/.kube/`.)
+- Knowledge and standalone markdown (notes, reports, research, designs, drafts) goes into the
+  brains, filed in an organized way: work content to the work brain on work machines, personal
+  content to the personal vault (`~/.local/share/brain`). Never put work content in the personal
+  vault. Follow the target brain's own conventions and the `brain-dump` skill's routing rules.
+- Throwaway working files (logs, backups, temp output, scripts) go under `~/.scratch/`.
+- Repo work, and files a skill or plugin writes to its own location, stay inside the repo under
+  `~/source/`.
+
+## Repos and Worktrees
+
+- I clone all my repos into `~/source/`, one directory per repo (for example
+  `~/source/arbitrary-repo`). `~/source/` is also the safe root for orchestrator sessions.
+- Always nest a git worktree inside the repo it was created for, wherever that repo lives:
+  under `.claude/worktrees/` if the repo root has a `.claude/` directory, otherwise under
+  `.worktrees/`. Make sure the repo's `.gitignore` excludes that directory.
+- Never create a worktree as a sibling of the repo or anywhere outside it (for example
+  `~/source/arbitrary-repo-feature`).
+
+## Dotfiles and Agent Configs (Chezmoi)
+
+- Dotfiles and agent configs (`~/.config/`, `~/.claude/`, `~/.gemini/`, `~/.codex/`, `~/.pi/`,
+  `~/.grok/`, `~/source/AGENTS.md`, `~/Library/LaunchAgents/`) are managed by chezmoi at
+  `~/.local/share/chezmoi`.
+- Never edit managed target files directly. Edit the source file or template in
+  `~/.local/share/chezmoi`, validate with `chezmoi apply --dry-run`, then apply via `chezmoi apply`.
+- Exceptions: runtime app state and untracked secrets (`~/mise.toml`, OS keyring, OAuth token caches).
+
+## Automations (System-Owned, Local Only)
+
+- Automations on this machine are owned by the local OS and defined in chezmoi
+  (`Library/LaunchAgents/` and `dot_local/bin/`), never owned purely by Claude, Gemini, opencode,
+  Antigravity (`agy`), or any single AI agent.
+- Do not set up cloud-hosted automations through any agent platform (no Claude `/schedule` cloud
+  routines, no Cursor Automations, no Antigravity remote schedules). Run automations locally on
+  macOS.
+
+## Brains and Context Promotion
+
+- Every agent on this machine keeps the brains it can reach up to date as it works: personal brain
+  `~/.local/share/brain`, plus the personal work brain (directory set in
+  `~/.config/assistant/brains.conf`) on work machines. Use the `brain-dump` skill for routing rules
+  and for an explicit save pass.
+- **Brain vs. Context File:** When a decision is a standing invariant that a fresh agent would
+  plausibly violate by default (and holds no secrets or private details), propose adding a short
+  rule to the chezmoi context templates (`.chezmoitemplates/agent-context/`) rather than leaving it
+  in a brain note only.
+
+## Authenticated Services: MCP Fallbacks
+
+For services that need an authenticated login (GitHub, Atlassian tools, Slack, and so on), when
+the MCP server is down, unauthenticated, or failing:
+
+1. Fall back to an existing, already-authenticated CLI for that service (for example `gh` for
+   GitHub, or `acli` for Atlassian if installed). Check that it exists with `command -v` before
+   relying on it.
+2. If no CLI is available, ask me before using browser automation with my existing sign-ins.
+
+Tell me which fallback you're using and why the MCP path failed.
+
+## Task Skills
+
+Load the matching skill before starting these tasks:
+
+- Committing, pushing, branching, checking CI, or troubleshooting CI: `git-workflow`
+- Creating a PR, editing or updating a PR description (including `gh pr edit` mid-task), or
+  posting GitHub comments or reviews: `github-prs`
+
+## pstack Precedence
+
+When pstack (`poteto-mode`, its playbooks, `worker.md`) conflicts with my rules, mine win. This
+covers its Autonomy section ("Just do it", "Never Block on the Human"), its reply style (prose, no
+headers), and `worker.md` ("never ask a question", "never a draft PR", its PR body format).
+
+- Never post, message, comment, send email, or move a ticket without asking me first, even though
+  pstack says external actions proceed. Bring things to my attention instead.
+- Keep my formatting (lists, headings, emoji) and sign-off lines.
+- Check my own ops playbooks (`ops-playbooks` skill) when a task matches, before using a bundled
+  playbook.

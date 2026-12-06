@@ -1,0 +1,9 @@
+# Managed by chezmoi (create_ template: seeds brain access on fresh machines without
+# overwriting runtime model or trust settings Codex writes later).
+[sandbox_workspace_write]
+writable_roots = [
+  "{{ .chezmoi.homeDir }}/.local/share/brain",
+{{- if eq .WORK_ENVIRONMENT true }}
+  "{{ .chezmoi.homeDir }}/.local/share/work-brain",
+{{- end }}
+]

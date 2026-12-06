@@ -1,0 +1,20 @@
+{
+  "boot-card": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "{{ .chezmoi.homeDir }}/.local/bin/agy-hook-wrap {{ .chezmoi.homeDir }}/.local/bin/boot-card",
+        "timeout": 15
+      }
+    ]
+  },
+  "style-reminder": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "{{ .chezmoi.homeDir }}/.local/bin/agy-hook-wrap --style-reminder",
+        "timeout": 5
+      }
+    ]
+  }
+}

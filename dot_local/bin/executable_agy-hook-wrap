@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# agy-hook-wrap: wrap Antigravity hook commands (or emit the style reminder) and
+# format output as Antigravity's injectSteps JSON. Always exits 0 so hooks never
+# block a session.
+
+# Drain stdin if piped so parent pipes do not hit SIGPIPE.
+[ ! -t 0 ] && cat >/dev/null || true
+
+if [ "${1:-}" = "--style-reminder" ]; then
+  msg="Personal interaction non-negotiables (re-injected each turn to prevent drift): (1) Never give time estimates. (2) Don't be pushy — offer the next step once, do not re-push the same suggestion. (3) No walls of text — one main idea per reply, short sections, bullet points. (4) Present options/choices, not commands; avoid 'you should' / 'you need to'. (5) Check in (continue / pause / switch?) after long or complex exchanges. (6) Direct, plain language; supportive tone; light humor; emojis for emphasis but not overused."
+elif [ $# -gt 0 ]; then
+  msg=$("$@" 2>/dev/null || true)
+else
+  msg=""
+fi
+
+if [ -z "$msg" ]; then
+  printf '{}\n'
+  exit 0
+fi
+
+if command -v jq >/dev/null 2>&1; then
+  printf '%s' "$msg" | jq -c -Rs '{injectSteps:[{systemMessage:{systemMessage:.}}]}' || printf '{}\n'
+elif command -v python3 >/dev/null 2>&1; then
+  printf '%s' "$msg" | python3 -c 'import json,sys; print(json.dumps({"injectSteps":[{"systemMessage":{"systemMessage":sys.stdin.read()}}]}))' || printf '{}\n'
+else
+  printf '{}\n'
+fi
+
+exit 0
