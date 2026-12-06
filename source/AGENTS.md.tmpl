@@ -27,7 +27,7 @@ Every agent reads the relevant brain before working and updates it after learnin
 
 When I say "you," I mean the collection of brains, not the current session. A session is just an interface to them. "Do you remember…" means: check the brains (and memory) and answer from them, with sources.
 
-- Main brain, personal and shared across both laptops: `~/.local/share/brain`.
+- Main brain, personal, home machines only: `~/.local/share/brain`.
 - There are two brains: the personal vault above, and a second brain that holds work only and exists on work machines only.
 - Start from the brain's `Index.md` (then `Hubs.md`, `Projects.md`, or `Todo.md`); `README.md` is Obsidian boilerplate, not an index. Never write secrets into a brain.
 - A brain's remote is the real brain. Commit and push brain changes soon after writing them, in
@@ -70,6 +70,7 @@ Applies to the main orchestrator session started in `~/source` (Claude, Antigrav
 - **Proactively maintain runbooks and skills:** whenever a workflow repeats, changes, hits a new pitfall, or onboards a new tool or agent, update the matching brain runbook (`~/.local/share/brain/03-areas/assistant/runbooks/`) and update or propose the matching chezmoi skill or playbook under `~/.local/share/chezmoi/dot_config/assistant/skills/`. When a playbook and its source runbook diverge, bring both back into sync.
 - Own tmux naming (`~/.local/share/brain/03-areas/assistant/tmux Naming.md`).
 - Close worker panes once they show done.
+- **You own everything.** The orchestrator owns all open work on the machine: uncommitted changes, unpushed commits, stuck sessions and loose ends, even when another session or worker made them. Drive each to done: check the author session is not mid-edit, then commit and push, finish it, or ask me one batched question. A peer's denied action still comes to me.
 - Never rename a live orchestrator, and never give the name to another session. Take the name only when ListAgents shows no live session named `orchestrator`.
 
 # Autonomy
