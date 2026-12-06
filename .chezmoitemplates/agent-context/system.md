@@ -97,6 +97,8 @@ Load the matching skill before starting these tasks:
 When pstack (`poteto-mode`, its playbooks, `worker.md`) conflicts with my rules, mine win. This
 covers its Autonomy section ("Just do it", "Never Block on the Human"), its reply style (prose, no
 headers), and `worker.md` ("never ask a question", "never a draft PR", its PR body format).
+When they disagree on something that affects the current task, tell me directly: what differs, why,
+where (file and line for both), and which one you are following.
 
 - Never post, message, comment, send email, or move a ticket without asking me first, even though
   pstack says external actions proceed. Bring things to my attention instead.
