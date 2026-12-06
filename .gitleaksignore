@@ -9,3 +9,6 @@ d2df2d7af662303105a788fff0d76b99c0bc630a:.chezmoidata/opencode.yaml:generic-api-
 
 # Old baseline file that quoted a Context7 key; user confirmed all Context7 keys are revoked (12/05/2026)
 5bbf5d92287107721028769b9ab4812929b7d316:.gitleaks-baseline.json:generic-api-key:10
+
+# Test fixture, not a real key: a fake PEM block ("abc\ndef") that brain-auto's redaction tests feed to redactText (12/05/2026)
+7111a1bdd014565d75b157be584e4c676c32dae3:dot_local/share/brain-auto/tests/redact.test.ts:private-key:28

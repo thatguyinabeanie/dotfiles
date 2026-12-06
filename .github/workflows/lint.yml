@@ -2,6 +2,9 @@
 name: Lint
 
 on:
+  # Dotfiles changes are committed straight to main (no PRs), so main pushes need checks too.
+  push:
+    branches: [main]
   pull_request:
     branches: ["**"]
 
