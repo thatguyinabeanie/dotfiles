@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 {{- if eq .chezmoi.os "darwin" }}
-# Load the collect-git-activity LaunchAgent (daily at 21:45 via job-catchup). Reruns when the plist changes.
+# Load the collect-git-activity LaunchAgent (weekly, Mondays at 09:45 via job-catchup). Reruns when the plist changes.
 # Runs after the brain-auto build: chezmoi runs scripts in alphabetical order of target name, and
 # macos/... sorts after the root 948-build-brain-auto script.
 # plist hash: {{ include "Library/LaunchAgents/com.user.collect-git-activity.plist.tmpl" | sha256sum }}
@@ -20,5 +20,5 @@ mkdir -p "{{ .chezmoi.homeDir }}/.local/log" "{{ .chezmoi.homeDir }}/.local/stat
 # bootout first so a changed schedule is picked up; ignore "not loaded".
 launchctl bootout "$domain/com.user.collect-git-activity" 2>/dev/null || true
 launchctl bootstrap "$domain" "$plist"
-echo "⏳ collect-git-activity scheduled (daily at 21:45 via job-catchup)"
+echo "⏳ collect-git-activity scheduled (weekly, Mondays at 09:45 via job-catchup)"
 {{- end }}
