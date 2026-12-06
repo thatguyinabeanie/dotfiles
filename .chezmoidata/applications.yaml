@@ -124,6 +124,8 @@ applications:
       installer: [brew_cask]
     - name: darktable
       installer: [brew_cask]
+      description: "Retired 12/05/2026: Homebrew disabled the cask on 2026-09-01 (fails the Gatekeeper check)"
+      install: false
     - name: obs
       installer: [brew_cask]
 
