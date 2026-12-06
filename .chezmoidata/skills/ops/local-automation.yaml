@@ -1,0 +1,5 @@
+skills:
+  local-automation:
+    description: "Use when adding, changing, enabling, disabling, retiring, or debugging a scheduled local automation (a launchd job), including the plist template, load script, job-catchup and catchup.conf, or proving a job ran."
+    group: ops
+    environments: [home, work]

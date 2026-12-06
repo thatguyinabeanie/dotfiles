@@ -1,0 +1,114 @@
+{{ template "skills/frontmatter.tmpl" (dict "name" "local-automation" "root" .) }}
+
+# Local automation (launchd jobs)
+
+## The rule
+
+- Scheduled automations are **local launchd jobs owned by chezmoi**. Never use cloud schedulers
+  (Claude `/schedule`, Cursor Automations, Antigravity remote schedules). Source: the "Automations
+  (System-Owned, Local Only)" rule in `.chezmoitemplates/agent-context/system.md`.
+- Edit chezmoi sources only, never `~/Library/LaunchAgents/` or `~/.config/` directly.
+- Do not run `launchctl` or `chezmoi apply` until the user says go, especially for jobs that write
+  to a brain. Dry-runs and renders are always fine.
+
+## The four pieces of a job
+
+| Piece | Where (chezmoi source) | Pattern from |
+|---|---|---|
+| Script or binary | `dot_local/bin/executable_<name>` (or built, like `brain-auto`) | `executable_job-catchup` |
+| Plist template | `Library/LaunchAgents/com.user.<name>.plist.tmpl` | `com.user.collect-habits.plist.tmpl` |
+| Load script | `.chezmoiscripts/macos/run_onchange_after_9NN-load-<name>.sh.tmpl` | `...952-load-brain-distill.sh.tmpl` |
+| Catch-up row | `dot_config/assistant/catchup.conf` | existing rows in that file |
+
+How catch-up works (`executable_job-catchup`, brain runbook "Catch-up Rule"):
+
+- The plist runs `job-catchup exec <name>`, which looks the row up in `catchup.conf`, runs the
+  command under a lock, and writes `~/.local/state/assistant/last-success/<name>` only on exit 0.
+- `com.user.job-catchup` runs `job-catchup check` at login and at minute 20 hourly. If a row's last
+  scheduled time is newer than its stamp, it runs the job once. A row with no stamp is seeded with
+  now and not run.
+- Row format: `name|weekdays|HH:MM|day-of-month|command` (1=Mon..7=Sun, `*` = any).
+- Skipped on purpose: `brain-backup` (own guards) and `reminders-tick` (every minute).
+
+## Procedures
+
+### Add a job
+
+1. Write the script under `dot_local/bin/`. Make it exit non-zero on failure (the stamp depends on it).
+2. Copy `com.user.collect-habits.plist.tmpl`. Set `Label` to `com.user.<name>`, `ProgramArguments`
+   to `{{ "{{ .chezmoi.homeDir }}" }}/.local/bin/job-catchup exec <name>`, `StartCalendarInterval`, and the log
+   path under `~/.local/log/<name>.log`. Set `PATH` and `HOME` explicitly (launchd has no shell profile).
+3. Add the `catchup.conf` row. Use the **latest** scheduled time if the plist has several.
+4. Copy the 952 load script, pick the next free number, and swap the label and plist path.
+5. Run the proof steps below.
+
+### Change a schedule
+
+1. Edit `StartCalendarInterval` in the plist template (or the data value it renders from).
+2. Edit the matching `catchup.conf` row **by hand**. Nothing links them: a stale row makes
+   catch-up fire at the old time or skip a run (`catchup.conf` header: "Keep these in step").
+3. If the plist renders from data, the load script must render that same value (see the next
+   section), or the job will not reload.
+
+### Enable or disable with a data flag
+
+Model: `brain_distill.enabled` and `.schedule` in `.chezmoidata/automations.yaml`, rendered by
+`com.user.brain-distill.plist.tmpl` and `run_onchange_after_952-load-brain-distill.sh.tmpl`.
+
+1. Put `enabled` and `schedule` in `automations.yaml`.
+2. In the plist, render `<key>Disabled</key>` from `enabled`. Note this only stops launchd loading it.
+3. In the load script, render the values into a comment so toggling changes the script and reruns it:
+   `# brain_distill enabled/schedule: {{ "{{ .brain_distill.enabled }} {{ .brain_distill.schedule }}" }}`.
+4. Always `bootout` first, then `bootstrap` only inside `{{ "{{ if .<data>.enabled }}" }}`.
+5. If the job has a `catchup.conf` row but is off, comment the row out too (see `morning-brief` there).
+
+### Work-only jobs
+
+Model: `unanswered-scan` (load script `...944-load-unanswered-scan.sh.tmpl`).
+
+1. Wrap the whole load script in `{{ "{{- if and (eq .chezmoi.os \"darwin\") (eq .WORK_ENVIRONMENT true) }}" }}`.
+2. In `.chezmoiignore`, add the plist, script, and config under `{{ "{{- if ne .WORK_ENVIRONMENT true }}" }}`
+   (see the `brain-backup` and `reminders-tick` blocks).
+3. Render both environments to confirm the home render has no trace of the job.
+
+### Retire a job
+
+1. Remove the plist target and load script from source, and add a one-time cleanup that runs
+   `launchctl bootout gui/$(id -u)/com.user.<name> || true` and deletes the old plist.
+   Removing source files alone leaves the job loaded.
+2. Delete the `catchup.conf` row (or comment it with the reason). Stamps in `last-success/` are harmless.
+3. Keep the script if other things call it.
+
+### Debug
+
+- State: `launchctl print gui/$(id -u)/com.user.<name>` (look for `state`, `last exit code`, `runs`).
+- Logs: `~/.local/log/<name>.log` (plist `StandardOutPath`), `~/.local/state/assistant/job-catchup.log`.
+- Catch-up: `job-catchup status` shows each job's last scheduled time and stamp.
+- Lint the plist: `plutil -lint ~/Library/LaunchAgents/com.user.<name>.plist`.
+- Run the command by hand with the plist's `PATH` to reproduce a missing-binary failure.
+
+## Pitfalls
+
+- `run_onchange` scripts rerun only when their **rendered** content changes. Hashing the plist
+  template does not cover data it renders from, so include rendered values in a comment (952 does).
+- Load scripts run under `set -euo pipefail`: use `launchctl bootout ... 2>/dev/null || true`
+  because a never-loaded job makes bootout fail.
+- Guard `bootstrap` when the binary is missing (952 warns and `exit 0`) so a failed build does not break apply.
+- Scripts run in name order: the build script `948-build-brain-auto` is before loads `949+`.
+  Use numbers that keep a build before the load that needs it.
+- Lint rendered output: `plutil -lint` the plist and `shellcheck` the rendered load script.
+- Disabled in a plist is a launchd flag, not a script guard: also have the job check its own flag if it matters.
+
+## Proof
+
+1. Render both environments:
+   `chezmoi execute-template --override-data '{"WORK_ENVIRONMENT":true}' < <file>` and `false`, no errors.
+2. `shellcheck` the rendered load scripts and `plutil -lint` the rendered plists.
+3. `.scripts/check-environments.sh` passes.
+4. `chezmoi apply --dry-run --force` exits 0.
+5. After the user approves: `chezmoi apply --force`, then
+   `launchctl print gui/$(id -u)/com.user.<name>` shows the job loaded and its last exit status.
+   Then `job-catchup status` lists the row.
+
+If you change how this works, update this skill and its brain runbook
+(`~/.local/share/brain/03-areas/assistant/runbooks/Local Automation.md`).
