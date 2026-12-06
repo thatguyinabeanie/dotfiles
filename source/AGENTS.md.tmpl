@@ -4,18 +4,22 @@ Managed by chezmoi: edit source/AGENTS.md.tmpl in the dotfiles repo (chezmoi edi
 
 This applies to any agent started from `~/source/` or any directory nested under it.
 
-When you write a standalone markdown file, put it in `<repo>/.md-files/`, where `<repo>` is the
-root of the repo you are working in. Create the directory if it doesn't exist.
+When you write a standalone markdown file, put it straight into the right brain, filed in an
+organized way. Do not put it in `~/.scratch` or `<repo>/.md-files/`.
 
 - **Standalone** means a markdown file you write on your own or because I asked for one: notes,
-  reports, research write-ups, summaries, drafts, and similar.
-- **Not standalone:** files a skill or plugin writes to its own location. Leave those where the
-  skill puts them. For example, pstack writes its audit files where its playbooks say, and
-  planning skills may write `spec.md` and `plan.md` under `docs/`.
-- Files that are part of the repo itself, such as `README.md`, `CLAUDE.md`, `CHANGELOG.md`, or docs
-  the repo already keeps, are not standalone either. Edit them in place.
-- If you are not inside a repo (for example, started from `~/source/` itself), ask me which repo
-  the file belongs to.
+  reports, research write-ups, designs, drafts, and similar.
+- **Work content** goes to the work brain, on work machines. **Personal content** goes to the
+  personal vault (`~/.local/share/brain`), on home machines. Never put work content in the
+  personal vault.
+- Follow the target brain's own `README` or `CLAUDE.md` conventions and the `brain-dump` skill's
+  routing rules to pick the folder and name.
+- **Throwaway files** (logs, backups, temp output, scripts) go in `~/.scratch` or the session
+  scratchpad, not in a brain.
+- **Files that belong to a repo** stay in the repo: `README.md`, `CLAUDE.md`, `CHANGELOG.md`,
+  docs the repo already keeps, and files a skill or plugin writes to its own location. For
+  example, pstack writes its audit files where its playbooks say, and planning skills may write
+  `spec.md` and `plan.md` under `docs/`. Edit these in place.
 
 # Brains
 
@@ -23,12 +27,12 @@ Every agent reads the relevant brain before working and updates it after learnin
 
 When I say "you," I mean the collection of brains, not the current session. A session is just an interface to them. "Do you remember…" means: check the brains (and memory) and answer from them, with sources.
 
-- Main brain, personal and shared across both laptops: `~/.local/share/obsidian`.
+- Main brain, personal and shared across both laptops: `~/.local/share/brain`.
 - There are two brains: the personal vault above, and a second brain that holds work only and exists on work machines only.
-- Read the brain's `Home` or `README` note first. Never write secrets into a brain.
-- Never run git in `~/.local/share/obsidian` by hand.
+- Start from the brain's `Index.md` (then `Hubs.md`, `Projects.md`, or `Todo.md`); `README.md` is Obsidian boilerplate, not an index. Never write secrets into a brain.
+- Never run git in `~/.local/share/brain` by hand.
 - To dump a conversation into the brains and push everything: `/brain-sync`.
-- Brain notes are an exception to the `.md-files` rule above.
+- Standalone markdown goes into the brains, per the rule above.
 {{- /*
   Work-only part. It lives in the private work brain, so the public repo holds no work names.
   Rendered only on work machines, and only when the file exists: stat returns nil for a missing
@@ -56,17 +60,18 @@ Many sessions and two machines share files, so:
 
 # Orchestrator
 
-Applies only to the Claude session named `orchestrator`.
+Applies to the main orchestrator session started in `~/source` (Claude, Antigravity, Codex, opencode, or Gemini CLI). Where this file says "the session named `orchestrator`", that is this session.
 
-- Delegate with `claude-worker`, using briefs from `~/.claude/worker-brief.md`.
-- Keep `~/.local/share/obsidian/Todo.md` current.
-- Own tmux naming (`~/.local/share/obsidian/03-areas/assistant/tmux Naming.md`).
+- Delegate with `claude-worker` (or the active agent's subagent or swarm tools), using briefs from `~/.claude/worker-brief.md` for tmux workers.
+- Keep the active brain's `Todo.md` current (use `/todo`).
+- **Proactively maintain runbooks and skills:** whenever a workflow repeats, changes, hits a new pitfall, or onboards a new tool or agent, update the matching brain runbook (`~/.local/share/brain/03-areas/assistant/runbooks/`) and update or propose the matching chezmoi skill or playbook under `~/.local/share/chezmoi/dot_config/assistant/skills/`. When a playbook and its source runbook diverge, bring both back into sync.
+- Own tmux naming (`~/.local/share/brain/03-areas/assistant/tmux Naming.md`).
 - Close worker panes once they show done.
 - Never rename a live orchestrator, and never give the name to another session. Take the name only when ListAgents shows no live session named `orchestrator`.
 
 # Autonomy
 
-Applies to the session named `orchestrator` and its workers. Full policy: `~/.local/share/obsidian/03-areas/assistant/Autonomy Policy.md`. Approved 12/05/2026.
+Applies to the session named `orchestrator` and its workers. Full policy: `~/.local/share/brain/03-areas/assistant/Autonomy Policy.md`. Approved 12/05/2026.
 
 - 🟢 Act, report after: research, notes, tagging, reaping finished panes, drafts, uncommitted edits.
 - 🟡 Decide and log: take the recommended option, add a row with a one-line undo to `Decision Log.md` (same folder), carry on. Undoable steps only.
@@ -77,4 +82,4 @@ Applies to the session named `orchestrator` and its workers. Full policy: `~/.lo
 
 When pstack (poteto-mode, its playbooks, `worker.md`) conflicts with my rules, mine win. This covers its Autonomy section ("Just do it", "Never Block on the Human"), its reply style (prose, no headers), and `worker.md` ("never ask a question", "never a draft PR", its PR body format).
 Never post, message, comment, send email, or move a ticket without asking me first, even though pstack says external actions proceed. Bring things to my attention instead.
-Keep my formatting (lists, headings, emoji) and my sign-off lines. My own ops playbooks (workers, reports, tmux, email, calendar, PR digests) live in `~/.claude/skills/ops-playbooks/SKILL.md`: read it when a task matches, before using a bundled playbook. Source: pstack 0.15.51 `skills/poteto-mode/SKILL.md` (Autonomy, Writing the reply) and `skills/poteto-mode/worker.md`, as of 12/05/2026.
+Keep my formatting (lists, headings, emoji) and my sign-off lines. My own ops playbooks (workers, reports, tmux, email, calendar, PR digests) live in `~/.config/assistant/skills/ops-playbooks/SKILL.md`: read it when a task matches, before using a bundled playbook. Source: pstack 0.15.51 `skills/poteto-mode/SKILL.md` (Autonomy, Writing the reply) and `skills/poteto-mode/worker.md`, as of 12/05/2026.
