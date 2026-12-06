@@ -2,6 +2,7 @@
 // brain-auto entrypoint. Compiled to ~/.local/bin/brain-auto by
 // .chezmoiscripts/run_onchange_after_948-build-brain-auto.sh.tmpl.
 import { registerCommand, runCli } from "./registry.ts";
+import { registerCollect } from "./collectors/index.ts";
 
 function notImplemented(name: string) {
   return () => {
@@ -13,7 +14,7 @@ function notImplemented(name: string) {
 // ---- REGISTRATION POINTS ----------------------------------------------------
 // Later modules replace the stub handler on their own line: add a static import at the top of
 // this file (bun --compile needs static imports) and call registerCommand with the real handler.
-registerCommand("collect", "run a Stage 1 collector: collect <slug>", notImplemented("collect"));
+registerCollect();
 registerCommand("distill", "run the Stage 2 distiller", notImplemented("distill"));
 registerCommand("prune", "delete distilled Stage 1 notes past retention", notImplemented("prune"));
 // ---- END REGISTRATION POINTS ------------------------------------------------
