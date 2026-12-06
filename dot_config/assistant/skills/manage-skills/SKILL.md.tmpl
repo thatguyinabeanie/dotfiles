@@ -1,0 +1,109 @@
+{{ template "skills/frontmatter.tmpl" (dict "name" "manage-skills" "root" .) }}
+
+# Manage skills
+
+Skills are shared by every agent through one pipeline. Work in the chezmoi source
+(`~/.local/share/chezmoi`), never in the deployed targets.
+
+## How the pipeline works
+
+1. **Data:** `.chezmoidata/skills/<group>/<name>.yaml` holds `description`, `group`, and `environments`.
+2. **Partial:** `.chezmoitemplates/skills/frontmatter.tmpl` renders the frontmatter from that data.
+3. **Body:** `dot_config/assistant/skills/<name>/SKILL.md.tmpl` starts with
+   `{{ "{{" }} template "skills/frontmatter.tmpl" (dict "name" "<name>" "root" .) {{ "}}" }}`, then the instructions.
+4. **Rendered:** `~/.config/assistant/skills/<name>/` (flat, no groups).
+5. **Per-agent links:**
+   - Claude: one symlink per skill, `dot_claude/skills/symlink_<name>.tmpl`
+     (one line: `{{ "{{" }} .chezmoi.homeDir {{ "}}" }}/.config/assistant/skills/<name>`).
+   - Antigravity and opencode: `~/.agents/skills` (`dot_agents/symlink_skills.tmpl`).
+   - Gemini CLI: `~/.gemini/config/skills` (`dot_gemini/config/symlink_skills.tmpl`).
+6. **Gating:** `.chezmoiignore` loops over `.skills` and drops skills (and their Claude links) outside the machine's environment.
+7. **Guard:** `.scripts/check-environments.sh` (check "1b") fails when a skill lacks its data, folder, or Claude link.
+
+## Procedures
+
+### Add a skill
+
+1. Create `.chezmoidata/skills/<group>/<name>.yaml` (groups today: `agents`, `brain`, `git`, `ops`, `work`):
+   ```yaml
+   skills:
+     <name>:
+       description: "Use when ..."
+       group: agents
+       environments: [home, work]
+   ```
+2. Create `dot_config/assistant/skills/<name>/SKILL.md.tmpl` starting with the frontmatter partial call.
+3. Create `dot_claude/skills/symlink_<name>.tmpl` by copying a sibling and changing the name.
+4. Run the Proof steps below.
+
+### Edit a skill
+
+- Body text: edit `SKILL.md.tmpl`. Metadata: edit the yaml. Never edit `~/.config/assistant/skills/` or `~/.claude/skills/`.
+- Run the Proof steps.
+
+### Rename a skill
+
+1. `git mv` the yaml, the body folder, and the Claude symlink template to the new name.
+2. Change the key under `skills:` in the yaml and the `"name"` in the partial call.
+3. Fix the link target inside the symlink template and any references (`grep -rn "<old>" .`).
+4. Clean up the old deployed link (see Retire, step 3).
+
+### Retire a skill
+
+1. Delete the yaml, the `dot_config/assistant/skills/<name>/` folder, and `dot_claude/skills/symlink_<name>.tmpl`.
+2. chezmoi does not remove deployed targets for deleted sources, so the stale `~/.claude/skills/<name>` link and `~/.config/assistant/skills/<name>/` folder remain.
+3. Remove them safely, after confirming each is what you expect:
+   ```bash
+   ls -ld ~/.claude/skills/<name> ~/.config/assistant/skills/<name>   # a symlink, and a plain folder
+   rm ~/.claude/skills/<name>            # symlink only: no -r, no trailing slash
+   rm -r ~/.config/assistant/skills/<name>
+   ```
+   Ask the user before deleting, since these are outside the repo.
+
+### Regroup a skill
+
+Move only the yaml to the new group folder and change its `group:`. The body, links, and rendered path do not change (rendered skills stay flat).
+
+### Work-only skill or work-only file
+
+- Whole skill: set `environments: [work]`. The ignore loop drops it (and its Claude link) at home.
+- One file inside a skill: put it in the skill folder and list it in the yaml as `work_only_files: [relative/path.md]`.
+
+### Environment-specific text
+
+- Description: add `description_work:` to the yaml. The partial uses it on work machines.
+- Body: use `{{ "{{" }}- if eq .WORK_ENVIRONMENT true }}` ... `{{ "{{" }}- else }}` ... `{{ "{{" }}- end }}` (this exact spelling).
+
+### Add a new agent
+
+Follow the playbook `~/.config/assistant/skills/ops-playbooks/playbooks/onboard-new-agent.md` (source: `dot_config/assistant/skills/ops-playbooks/playbooks/onboard-new-agent.md`).
+
+## Proof
+
+1. Render both environments (errors only matter; pipe to a file, not the screen):
+   ```bash
+   cd ~/.local/share/chezmoi
+   for v in true false; do
+     chezmoi execute-template --override-data "{\"WORK_ENVIRONMENT\": $v}" \
+       < dot_config/assistant/skills/<name>/SKILL.md.tmpl > "$TMPDIR/skill-$v.md" || echo "FAIL $v"
+   done
+   head -5 "$TMPDIR/skill-true.md"
+   ```
+2. `.scripts/check-environments.sh` (must exit 0).
+3. `chezmoi apply --dry-run --force` (exit 0).
+4. `git status -uall`, then commit straight to `main` with explicit paths and push (no PR, no force push).
+
+## Pitfalls
+
+- `.gitignore` has a `*.md` rule that hides new markdown. Check `git status -uall` and add the file with `git add -f` only if it is truly missing.
+- A `.md` file inside `.chezmoidata/` breaks every chezmoi command (`.md: unknown format`). Keep only `.yaml` there.
+- Data must be maps keyed by skill name. Maps merge across files; lists are replaced on merge.
+- Quote descriptions in YAML. Colons, backticks, and leading `*` or `-` break unquoted values.
+- Claude needs flat `~/.claude/skills/<name>/SKILL.md` and keeps its own `synced/` and `.trash/` there. That is why Claude gets per-skill links instead of one folder link.
+- Antigravity and opencode both read `~/.agents/skills`. Never add `~/.gemini/skills` or `~/.config/opencode/skills` links: agents then see each skill twice and print skill-conflict warnings.
+- zsh does not word-split `$VAR`. Use arrays (`files=(a b); git add "${files[@]}"`).
+- `git add` fails on a path whose deletion is already staged. Use `git rm --cached` or `git add -u -- <path>` for those.
+
+## Keep this current
+
+If you change how the pipeline works, update this skill and its brain runbook (`~/.local/share/brain/03-areas/assistant/runbooks/Manage Skills.md`).

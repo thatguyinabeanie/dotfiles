@@ -1,0 +1,5 @@
+skills:
+  manage-skills:
+    description: "Use when adding, editing, renaming, retiring, or regrouping a skill shared across agents, or when a skill is missing for one agent, shows a conflict warning, or fails check-environments.sh. Covers the data-driven skills pipeline and per-agent links."
+    group: agents
+    environments: [home, work]
