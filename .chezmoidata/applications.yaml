@@ -25,6 +25,8 @@ applications:
       installer: [brew_cask]
     - name: claude-status-bar
       installer: [brew_cask]
+      description: "Not wanted (12/05/2026); claudebar is the status bar app in use"
+      install: false
     - name: cmux
       installer: [brew_cask]
     # Homebrew renamed the cursor cask to grok-build-app, and `brew list --cask
@@ -76,6 +78,8 @@ applications:
     # ============================================================
     - name: claude-devtools
       installer: [brew_cask]
+      description: "Not wanted (12/05/2026)"
+      install: false
     - name: cyberduck
       installer: [brew_cask]
     - name: firefox
