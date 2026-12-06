@@ -1,0 +1,12 @@
+{{- /* Renders a skill's frontmatter from .chezmoidata/skills. Call: {{ template "skills/frontmatter.tmpl" (dict "name" "<skill>" "root" .) }} */ -}}
+{{- $s := index (default dict .root.skills) .name -}}
+{{- if not $s -}}{{- fail (printf "skills/frontmatter.tmpl: no data entry for skill %q in .chezmoidata/skills/" .name) -}}{{- end -}}
+{{- $desc := $s.description -}}
+{{- if and (eq .root.WORK_ENVIRONMENT true) (get $s "description_work") -}}{{- $desc = (get $s "description_work") -}}{{- end -}}
+---
+name: {{ .name }}
+description: {{ $desc }}
+{{- if (get $s "disable_model_invocation") }}
+disable-model-invocation: true
+{{- end }}
+---

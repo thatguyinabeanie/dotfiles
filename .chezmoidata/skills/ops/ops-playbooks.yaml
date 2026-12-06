@@ -1,0 +1,14 @@
+skills:
+  ops-playbooks:
+    description: "Use when rendering and spawning a Claude worker, reaping finished workers, ingesting a worker report, reorganizing tmux, steering a running worker, onboarding a new AI agent."
+    # Work machines get a longer description; the frontmatter partial prefers this key there.
+    description_work: "Use when rendering and spawning a Claude worker, reaping finished workers, ingesting a worker report, reorganizing tmux, steering a running worker, onboarding a new AI agent, digesting PRs and Jira, running a brain backup, labeling email, or scheduling calendar blocks."
+    group: ops
+    disable_model_invocation: true
+    environments: [home, work]
+    # Playbooks hidden from home machines (.chezmoiignore, relative to the skill folder).
+    work_only_files:
+      - playbooks/brain-backup.md
+      - playbooks/digest-prs-and-jira.md
+      - playbooks/label-email.md
+      - playbooks/schedule-calendar-blocks.md

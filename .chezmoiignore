@@ -60,14 +60,16 @@ Library/LaunchAgents/com.user.reminders-tick.plist
 .config/tmuxinator/dash.yml
 {{- end }}
 
-# work-only skills and playbooks (also hidden from the ops-playbooks table by its template)
-{{- if ne .WORK_ENVIRONMENT true }}
-.config/assistant/skills/jira-tickets
-.config/assistant/skills/jira-epic-breakdown
-.config/assistant/skills/ops-playbooks/playbooks/brain-backup.md
-.config/assistant/skills/ops-playbooks/playbooks/digest-prs-and-jira.md
-.config/assistant/skills/ops-playbooks/playbooks/label-email.md
-.config/assistant/skills/ops-playbooks/playbooks/schedule-calendar-blocks.md
-.claude/skills/jira-tickets
-.claude/skills/jira-epic-breakdown
+# skills (and their Claude links) that do not belong to this environment, driven by .chezmoidata/skills
+{{- $env := "home" }}
+{{- if eq .WORK_ENVIRONMENT true }}{{ $env = "work" }}{{ end }}
+{{- range $name, $skill := .skills }}
+{{- if not (has $env $skill.environments) }}
+.config/assistant/skills/{{ $name }}
+.claude/skills/{{ $name }}
+{{- else if ne $env "work" }}
+{{- range ((get $skill "work_only_files") | default list) }}
+.config/assistant/skills/{{ $name }}/{{ . }}
+{{- end }}
+{{- end }}
 {{- end }}

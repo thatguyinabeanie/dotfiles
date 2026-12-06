@@ -1,0 +1,5 @@
+skills:
+  brain-distill:
+    description: "Use when the user runs /brain-distill or asks to distill, process, or file the automatic daily notes (daily/auto/) into the brain, to review or approve held distill items, to undo a distill run, or to prune old Stage 1 notes. Thin wrapper around the `brain-auto distill` and `brain-auto prune` commands."
+    group: brain
+    environments: [home, work]

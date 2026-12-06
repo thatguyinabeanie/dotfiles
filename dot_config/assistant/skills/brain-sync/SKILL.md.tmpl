@@ -1,11 +1,4 @@
----
-name: brain-sync
-{{- if eq .WORK_ENVIRONMENT true }}
-description: Use when the user types /brain-sync or asks to dump everything to the brain, commit, and push. Runs the brain-dump skill for this conversation, then `brain-backup now`, which harvests recent Claude messages and commits and pushes both brains (the personal work brain and the personal vault).
-{{- else }}
-description: Use when the user types /brain-sync or asks to dump everything to the brain and sync it. Runs the brain-dump skill for this conversation; Obsidian Git syncs the personal brain.
-{{- end }}
----
+{{ template "skills/frontmatter.tmpl" (dict "name" "brain-sync" "root" .) }}
 
 # Brain sync
 

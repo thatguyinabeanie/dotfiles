@@ -1,8 +1,4 @@
----
-name: ops-playbooks
-description: Use when rendering and spawning a Claude worker, reaping finished workers, ingesting a worker report, reorganizing tmux, steering a running worker, onboarding a new AI agent{{ if eq .WORK_ENVIRONMENT true }}, digesting PRs and Jira, running a brain backup, labeling email, or scheduling calendar blocks{{ end }}.
-disable-model-invocation: true
----
+{{ template "skills/frontmatter.tmpl" (dict "name" "ops-playbooks" "root" .) }}
 
 # Ops playbooks
 

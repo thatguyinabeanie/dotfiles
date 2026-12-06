@@ -1,0 +1,5 @@
+skills:
+  claude-permission-sync:
+    description: "Use when adding, auditing, pruning, or syncing Claude Code permission rules, hooks, or autoMode settings, or when permission rules, hooks, or autoMode edits disappear after a chezmoi apply. Covers the chezmoi-managed settings pipeline, the drift workflow, and which rule patterns are unsafe to allowlist."
+    group: agents
+    environments: [home, work]

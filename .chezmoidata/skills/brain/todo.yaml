@@ -1,0 +1,5 @@
+skills:
+  todo:
+    description: "Use when the user runs /todo or asks to add, list, check off, or organize todo items in their brain's Todo.md file."
+    group: brain
+    environments: [home, work]

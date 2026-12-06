@@ -1,0 +1,7 @@
+skills:
+  git-workflow:
+    description: "Use when committing, pushing, branching, or opening a PR as part of a coding task, and when checking CI status or troubleshooting CI failures."
+    # Work machines get a longer description; the frontmatter partial prefers this key there.
+    description_work: "Use when committing, pushing, branching, or opening a PR as part of a coding task, and when checking CI status or troubleshooting CI failures, including CircleCI."
+    group: git
+    environments: [home, work]

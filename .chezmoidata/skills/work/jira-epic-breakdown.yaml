@@ -1,0 +1,5 @@
+skills:
+  jira-epic-breakdown:
+    description: "Use when planning the set of Jira tickets for a feature or epic, splitting work into tickets or PRs, ordering tickets or their blocker links, or restructuring an existing epic's tickets (for example \"optimize for parallel work,\" \"these tickets are a chain,\" \"regroup these tickets,\" or \"what order should these go in\")."
+    group: work
+    environments: [work]

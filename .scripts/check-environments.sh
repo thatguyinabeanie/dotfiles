@@ -168,6 +168,29 @@ if [ -s "$TMP/home-only.txt" ]; then
   sed 's/^/  + /' "$TMP/home-only.txt" >&2
 fi
 
+# --- 1b. Skill consistency (fails) -----------------------------------------------------------------
+# Every skill needs three things: a data entry (.chezmoidata/skills/<group>/<name>.yaml), a body
+# folder (dot_config/assistant/skills/<name>/) and a Claude link (dot_claude/skills/symlink_<name>.tmpl).
+# The data names come from chezmoi's own merged data (the same render both machines use).
+cz_run true "$TMP/data.json" data --format=json
+jq -r '.skills // {} | keys[]' "$TMP/data.json" | sort -u >"$TMP/skills-data.txt"
+(cd "$SRC/dot_config/assistant/skills" && find . -mindepth 1 -maxdepth 1 -type d | sed 's|^\./||' | sort -u) >"$TMP/skills-dirs.txt"
+(cd "$SRC/dot_claude/skills" && find . -mindepth 1 -maxdepth 1 -name 'symlink_*.tmpl' | sed -e 's|^\./symlink_||' -e 's|\.tmpl$||' | sort -u) >"$TMP/skills-links.txt"
+skill_errors=0
+skill_report() {
+  local msg=$1 names=$2 name
+  [ -z "$names" ] && return 0
+  skill_errors=1
+  while IFS= read -r name; do echo "check-environments: SKILL $msg: $name" >&2; done <<<"$names"
+}
+skill_report "has data but no folder in dot_config/assistant/skills" "$(comm -23 "$TMP/skills-data.txt" "$TMP/skills-dirs.txt")"
+skill_report "has a folder but no data in .chezmoidata/skills" "$(comm -13 "$TMP/skills-data.txt" "$TMP/skills-dirs.txt")"
+skill_report "has data but no dot_claude/skills/symlink_<name>.tmpl" "$(comm -23 "$TMP/skills-data.txt" "$TMP/skills-links.txt")"
+if [ "$skill_errors" -ne 0 ]; then
+  echo "check-environments: skill data, folders and Claude links are out of step (see the SKILL lines above)." >&2
+  exit 1
+fi
+
 # --- 2. Leak scan (fails closed) -------------------------------------------------------------------
 if [ ! -f "$DENYLIST" ]; then
   echo "check-environments: WARNING: $DENYLIST not found, skipping the leak scan" >&2
