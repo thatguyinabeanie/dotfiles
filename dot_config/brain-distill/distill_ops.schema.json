@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "distill_ops@1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "summary",
+    "ops"
+  ],
+  "properties": {
+    "schema": {
+      "type": "string",
+      "enum": [
+        "distill_ops@1"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "maxLength": 1000
+    },
+    "ops": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target_path",
+          "action",
+          "section_heading",
+          "before",
+          "content",
+          "create_meta",
+          "source_wikilink",
+          "evidence_quote",
+          "as_of",
+          "sensitivity",
+          "sensitivity_reason"
+        ],
+        "properties": {
+          "target_path": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 300
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "create_note",
+              "append_section",
+              "replace_exact"
+            ]
+          },
+          "section_heading": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 200
+          },
+          "before": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 4000
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 6000
+          },
+          "create_meta": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": false,
+            "required": [
+              "title",
+              "note_type",
+              "tags",
+              "see_also"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "note_type": {
+                "type": "string",
+                "enum": [
+                  "design",
+                  "note",
+                  "project",
+                  "resource",
+                  "runbook"
+                ]
+              },
+              "tags": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40
+                }
+              },
+              "see_also": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                }
+              }
+            }
+          },
+          "source_wikilink": {
+            "type": "string",
+            "pattern": "^\\[\\[[^\\[\\]|#]+\\]\\]$"
+          },
+          "evidence_quote": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "as_of": {
+            "type": "string",
+            "pattern": "^\\d{2}/\\d{2}/\\d{4}$"
+          },
+          "sensitivity": {
+            "type": "string",
+            "enum": [
+              "routine",
+              "sensitive"
+            ]
+          },
+          "sensitivity_reason": {
+            "type": "string",
+            "maxLength": 300
+          }
+        }
+      }
+    }
+  }
+}

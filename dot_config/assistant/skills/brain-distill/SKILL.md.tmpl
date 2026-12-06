@@ -1,0 +1,61 @@
+---
+name: brain-distill
+description: Use when the user runs /brain-distill or asks to distill, process, or file the automatic daily notes (daily/auto/) into the brain, to review or approve held distill items, to undo a distill run, or to prune old Stage 1 notes. Thin wrapper around the `brain-auto distill` and `brain-auto prune` commands.
+---
+
+# Brain distill
+
+`brain-auto distill` is Stage 2 of the two-stage brain automation. It reads new Stage 1 notes
+(`<brain>/daily/auto/<machine>/<date>--<collector>.md`), asks one AI backend for `distill_ops@1`
+JSON, and applies it itself with fixed guardrails. You do not edit brain notes in this skill: the
+command does every write, and you run it and explain the result.
+
+Design: `~/.local/share/brain/03-areas/assistant/Two-Stage Brain Automation Plan.md`.
+
+## Which brain
+
+{{ if eq .WORK_ENVIRONMENT true -}}
+- **Default on this work Mac:** the work brain (`WORK_BRAIN_DIR` in `~/.config/assistant/brains.conf`).
+  Collectors write there, so `brain-auto distill` with no argument is right.
+- Run `brain-auto distill personal` only when the user asks for the personal brain.
+{{- else -}}
+- **Default on this home Mac:** the personal brain (`~/.local/share/brain`). `brain-auto distill` with
+  no argument is right.
+{{- end }}
+
+## Steps
+
+1. **Preview first.** Run `brain-auto distill --dry-run`. It calls the backend but writes nothing,
+   and prints one line per op: `apply`, `review` (with the reasons), or `reject` (reason only).
+   Summarize it for the user as a short list.
+2. **Ask before the real run.** If the user agrees, run `brain-auto distill`. Report the counts line
+   and the `undo:` line it prints.
+3. **Held items.** If anything went to review, point the user to
+   `<brain>/_reports/distill/<date>--review.md`. They check the boxes to keep; then run
+   `brain-auto distill --apply "<that file>"`. Never check boxes on the user's behalf.
+4. **Undo.** Each run saves a patch under `~/.local/state/assistant/distill/applied/`. The run's
+   section in `<brain>/_reports/distill/<date>--distill.md` shows the exact undo command
+   (`patch -R -p1 -d <brain> -i <patch>`; not git, which never runs in the personal brain).
+   Run it only when the user asks. Undo newer runs first.
+
+## Other commands
+
+| Command | Does |
+|---|---|
+| `brain-auto distill --print-bundle` | Prints the exact prompt the backend would get. No AI call. |
+| `brain-auto distill --include-today` | Also distills today's snapshot notes (default: previous days only). |
+| `brain-auto distill --test-backend <name> --model <m>` | Conformance check of one backend on a throwaway fixture. |
+| `brain-auto prune --dry-run`, then `brain-auto prune` | Deletes this machine's distilled Stage 1 notes past retention (30 days). Never deletes undistilled notes. |
+
+Settings come from `.chezmoidata/automations.yaml` in the dotfiles repo (rendered to
+`~/.config/brain-distill/env`). Change the backend or model there, not by hand.
+
+## When something fails
+
+- **"failed closed, nothing written":** the backend failed or its reply did not match the schema
+  after one repair. Nothing changed and the notes stay queued. Show the error line; do not retry in a loop.
+- **"lock busy":** another distill or prune is running. Wait, then try once more.
+- **Rejected ops** show only a reason label (for example `secret`, `leak word`, `path: ...`). The
+  content is never logged on purpose; do not try to recover it.
+
+{{ template "skills/brain-guardrails.md" . }}

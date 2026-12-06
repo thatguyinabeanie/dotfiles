@@ -1,0 +1,43 @@
+{{- $d := .brain_distill -}}
+{{- $hm := splitList ":" $d.schedule -}}
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.user.brain-distill</string>
+    <!-- Rendered from .chezmoidata/automations.yaml (brain_distill). Stage 2 is manual-first: this job
+         ships Disabled until brain_distill.enabled is true there. Disabled only stops launchd loading it
+         (man launchd.plist; `launchctl enable` overrides it). brain-auto also checks the flag itself
+         (distill --scheduled exits quietly while enabled is false). -->
+    <key>Disabled</key>
+    {{ if $d.enabled }}<false/>{{ else }}<true/>{{ end }}
+    <key>ProgramArguments</key>
+    <array>
+        <string>{{ .chezmoi.homeDir }}/.local/bin/job-catchup</string>
+        <string>exec</string>
+        <string>brain-distill</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>HOME</key>
+        <string>{{ .chezmoi.homeDir }}</string>
+        <!-- mise shims for gemini, pi and codex; /opt/homebrew/bin for agy; ~/.local/bin for claude and brain-auto. -->
+        <key>PATH</key>
+        <string>{{ .chezmoi.homeDir }}/.local/bin:{{ .chezmoi.homeDir }}/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    </dict>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>{{ index $hm 0 | atoi }}</integer>
+        <key>Minute</key>
+        <integer>{{ index $hm 1 | atoi }}</integer>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>{{ .chezmoi.homeDir }}/.local/log/brain-distill.log</string>
+    <key>StandardErrorPath</key>
+    <string>{{ .chezmoi.homeDir }}/.local/log/brain-distill.log</string>
+    <key>RunAtLoad</key>
+    <false/>
+</dict>
+</plist>

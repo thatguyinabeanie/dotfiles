@@ -1,0 +1,31 @@
+# Scheduled automations (system-owned, run by launchd on this Mac)
+#
+# brain_distill: Stage 2 of the two-stage brain automation (`brain-auto distill`).
+# Design: personal brain, 03-areas/assistant/Two-Stage Brain Automation Plan.md (Component 3).
+# Rendered into:
+#   - dot_config/brain-distill/env.tmpl                         -> ~/.config/brain-distill/env (read by brain-auto)
+#   - Library/LaunchAgents/com.user.brain-distill.plist.tmpl    -> the daily LaunchAgent (schedule, Disabled key)
+# The active block (personal or work) is picked by WORK_ENVIRONMENT in those templates.
+#
+# Turning the schedule on: set enabled: true only after 2-3 manual runs look right
+# (`brain-auto distill --dry-run`, then `brain-auto distill`). Promote a backend here only after
+# `brain-auto distill --test-backend <name>` passes. Backends: claude, agy, gemini, pi (codex is
+# built but disabled in src/distill/backends.ts until its conformance run passes).
+brain_distill:
+  enabled: false
+  # Local time, HH:MM, 24-hour.
+  schedule: "18:00"
+  # Kill a backend call that runs longer than this.
+  timeout_sec: 600
+  # Cap on Stage 1 text sent per run; the rest waits for the next run.
+  max_input_bytes: 200000
+  # Cheap, fast model by default (distilling is extraction, not deep reasoning).
+  # max_budget_usd is passed as --max-budget-usd; only the claude backend supports it.
+  personal:
+    backend: claude
+    model: haiku
+    max_budget_usd: 0.50
+  work:
+    backend: claude
+    model: haiku
+    max_budget_usd: 0.50
