@@ -20,6 +20,13 @@ agents:
     installer: [npm]
     description: "OpenAI Codex CLI coding agent"
 
+  # The Homebrew gemini-cli formula is deprecated upstream (disabled 2026-12-18)
+  # Installed through mise's npm backend (the gemini shim lives in mise), so mise owns it.
+  - name: "@google/gemini-cli"
+    mise_name: "npm:@google/gemini-cli"
+    installer: [mise]
+    description: "Google Gemini CLI coding agent"
+
   - name: aider-chat
     installer: [pip]
     description: "AI pair programming in your terminal"
@@ -27,6 +34,11 @@ agents:
   - name: "@mariozechner/pi-coding-agent"
     installer: [npm]
     description: "Pi — minimal terminal coding agent (earendil-works/pi)"
+
+  # Source: https://formulae.brew.sh/cask/opencode-desktop (cask 2.4.5, as of 12/05/2026)
+  - name: opencode-desktop
+    installer: [brew_cask]
+    description: "OpenCode desktop app (AI coding agent client)"
 
   # Deployment and infrastructure tools
   - name: vercel

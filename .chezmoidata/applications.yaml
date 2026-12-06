@@ -15,6 +15,12 @@ applications:
     # ============================================================
     - name: aerospace
       installer: [brew_cask]
+    - name: antigravity
+      installer: [brew_cask]
+      description: "Google Antigravity agent-orchestration desktop app"
+    - name: antigravity-cli
+      installer: [brew_cask]
+      description: "Google Antigravity terminal CLI (agy)"
     - name: claude
       installer: [brew_cask]
     - name: claude-status-bar
