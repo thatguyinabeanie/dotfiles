@@ -3,7 +3,6 @@ import { LockBusyError, UnregisteredCollectorError, assertRegistered, withLock }
 import { loadConfig, type Config } from "../lib/config.ts";
 import { registerCommand } from "../registry.ts";
 import { collectAgentSessions } from "./agent-sessions.ts";
-import { collectGitActivity } from "./git-activity.ts";
 import { collectHabits } from "./habits.ts";
 import { registerPushLog } from "./git-push.ts";
 import type { Collector } from "./shared.ts";
@@ -11,7 +10,6 @@ import type { Collector } from "./shared.ts";
 export const COLLECTORS: Record<string, Collector> = {
   "agent-sessions": collectAgentSessions,
   habits: collectHabits,
-  "git-activity": collectGitActivity,
 };
 
 const USAGE = `usage: brain-auto collect <slug> [--dry-run] [--backfill N]

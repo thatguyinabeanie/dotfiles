@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install a small pre-push hook into every git repo under ~/source/*/ (macOS). When you push, the hook logs
+# Install a small pre-push hook into every git repo under ~/source/*/ and the dotfiles repo (macOS). When you push, the hook logs
 # ONE line to the brain-auto "git-push" daily note (commit subjects and the remote NAME only). It runs
 # BEFORE the push finishes (git has no post-push hook), so a push that is then rejected is still logged.
 # Runs on every apply (not run_onchange) so a newly cloned repo gets the hook on the next apply.
@@ -7,11 +7,13 @@
 #
 # Safe by design: it never overwrites a pre-push hook it did not write (it skips that repo quietly),
 # never fails the apply, runs no git command, and prints only when it installs or updates a hook.
-# Test overrides: PUSH_LOG_SCAN_DIR (default ~/source), PUSH_LOG_STATE_FILE (the "already warned" list).
+# Test overrides: PUSH_LOG_SCAN_DIR (default ~/source), PUSH_LOG_DOTFILES_DIR (default the chezmoi source repo),
+# PUSH_LOG_STATE_FILE (the "already warned" list).
 set -uo pipefail
 
 SCAN="${PUSH_LOG_SCAN_DIR:-$HOME/source}"
 STATE="${PUSH_LOG_STATE_FILE:-${XDG_STATE_HOME:-$HOME/.local/state}/assistant/push-log-hook-warned}"
+DOTFILES="${PUSH_LOG_DOTFILES_DIR:-$HOME/.local/share/chezmoi}"
 PREFIX="# git-push-log-hook"
 
 # The shim. Read the quoted heredoc as literal text, so nothing in it is expanded here.
@@ -24,7 +26,8 @@ remote="$1"
 pos=""
 neg=""
 newref=0
-while read -r _lref lsha _rref rsha; do
+while read -r _lref lsha rref rsha; do
+  case "$rref" in refs/t3/*) continue ;; esac # T3 Code checkpoint refs are not real pushes
   case "$lsha" in *[!0]*) ;; *) continue ;; esac # all zeros = deleting a branch, nothing to log
   pos="$pos $lsha"
   case "$rsha" in
@@ -100,11 +103,11 @@ install_one() {
   [ "$(cat "$hook" 2> /dev/null)" = "$WANT" ] && echo "push-log hook: installed $hook"
 }
 
-[ -d "$SCAN" ] || exit 0
-for repo in "$SCAN"/*/; do
+# A repo has its own .git directory (a .git file means a worktree or submodule, which shares another repo's hooks).
+is_repo() { [ -d "$1/.git" ] && [ ! -L "$1/.git" ]; }
+for repo in "$SCAN"/*/ "$DOTFILES"; do
   repo="${repo%/}"
-  # Only a real .git directory: a .git file means a worktree or submodule, which shares another repo's hooks.
-  [ -d "$repo/.git" ] && [ ! -L "$repo/.git" ] || continue
+  is_repo "$repo" || continue
   install_one "$repo" || true
 done
 exit 0

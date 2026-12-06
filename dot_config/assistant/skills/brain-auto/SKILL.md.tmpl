@@ -27,7 +27,7 @@ Runbook: `~/.local/share/brain/03-areas/assistant/runbooks/Brain Auto.md`.
 | Distiller config | `dot_config/brain-distill/` (`env.tmpl`, `prompt.md`, `distill_ops.schema.json`), values from `.chezmoidata/automations.yaml` (`brain_distill`) |
 | State | `~/.local/state/assistant/` (locks, collector cursors, `distill/processed.json`, `distill/pending/`, `distill/applied/`, `distill/runs.log`) |
 | Scheduled jobs | `Library/LaunchAgents/com.user.collect-<slug>.plist.tmpl` and `com.user.brain-distill.plist.tmpl` |
-| Push log (event-driven, no job) | `src/collectors/git-push.ts` is the `brain-auto push-log` subcommand (not a `collect` slug, so overlapping pushes wait for a lock instead of being skipped). `.chezmoiscripts/run_after_954-install-push-log-hook.sh` installs a `pre-push` shim into each `~/source/*/.git/hooks` that has no other pre-push hook. The shim lists the commit subjects, then runs `brain-auto push-log` in the background and always exits 0. Notes: `<date>--git-push.md` |
+| Push log (event-driven, no job) | `src/collectors/git-push.ts` is the `brain-auto push-log` subcommand (not a `collect` slug, so overlapping pushes wait for a lock instead of being skipped). `.chezmoiscripts/run_after_954-install-push-log-hook.sh` installs a `pre-push` shim into each `~/source/*/.git/hooks` and the dotfiles repo that has no other pre-push hook (repos with `core.hooksPath` are skipped). The shim skips `refs/t3/` checkpoint refs, lists the commit subjects, then runs `brain-auto push-log` in the background and always exits 0. Notes: `<date>--git-push.md`. The old `git-activity` weekly collector is retired (its helpers in `git-activity.ts` serve habits). |
 
 ## Add a collector
 
@@ -36,7 +36,7 @@ Runbook: `~/.local/share/brain/03-areas/assistant/runbooks/Brain Auto.md`.
    or `snapshot`. The slug must be lowercase kebab-case.
 2. **Module** `src/collectors/<slug>.ts` exporting a `Collector` (type in `src/collectors/shared.ts`).
    - Incremental: build `Entry` items and call `appendEntries` (entry markers, dedupe, cursors via
-     `readCursors` and `writeCursors`). Model it on `git-activity.ts`.
+     `readCursors` and `writeCursors`). Model it on `agent-sessions.ts`.
    - Snapshot: render the whole body and call `upsertCollectorNote` from `src/lib/collector.ts`
      (unchanged content hash means no write). Model it on `habits.ts`.
    - Run text through `redactText` (`src/lib/redact.ts`) before it reaches a note. Return a one-line

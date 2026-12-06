@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+{{- if eq .chezmoi.os "darwin" }}
+# One-time retirement of the collect-git-activity LaunchAgent (replaced by the pre-push hook and
+# `brain-auto push-log`). Removing source files alone leaves the job loaded, so unload it here.
+# The plist file itself is deleted by .chezmoiremove. Safe when the job was never loaded.
+set -uo pipefail
+launchctl bootout "gui/$(id -u)/com.user.collect-git-activity" 2> /dev/null || true
+exit 0
+{{- end }}

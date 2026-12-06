@@ -1,12 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { collectorPath, parseFrontmatter } from "../src/lib/collector.ts";
 import type { Config } from "../src/lib/config.ts";
 import { collectAgentSessions } from "../src/collectors/agent-sessions.ts";
-import { collectGitActivity } from "../src/collectors/git-activity.ts";
 import { collectHabits } from "../src/collectors/habits.ts";
 import { runCollect } from "../src/collectors/index.ts";
 import { localDate, neutralizeMarkers, parseEntries, renderEntries, type Entry } from "../src/collectors/shared.ts";
@@ -40,7 +38,7 @@ function cfg(opts: { work?: boolean } = {}): Config {
     home: root,
     brains: { personal: join(root, "brain"), work: opts.work ? join(root, "work") : "" },
     machineId: "test-mac",
-    collectors: { "agent-sessions": spec("incremental"), habits: spec("snapshot"), "git-activity": spec("incremental") },
+    collectors: { "agent-sessions": spec("incremental"), habits: spec("snapshot") },
     leakWords: [],
     stateDir: join(root, "state"),
   };
@@ -119,19 +117,6 @@ function writeAgy(): string {
     ) + '{"step_index": 7, "source": "MODEL", "type": "PLANNER_RESP',
   );
   return f;
-}
-
-function sh(cmd: string, args: string[], cwd: string, extra: Record<string, string> = {}) {
-  return execFileSync(cmd, args, { cwd, env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1", ...extra }, stdio: "pipe" }).toString();
-}
-
-function commit(repo: string, file: string, msg: string, iso: string, author = EMAIL) {
-  writeFileSync(join(repo, file), `${msg}\n`);
-  sh("git", ["add", file], repo);
-  sh("git", ["-c", "commit.gpgsign=false", "-c", `user.email=${author}`, "-c", "user.name=T", "commit", "-q", "-m", msg], repo, {
-    GIT_AUTHOR_DATE: iso,
-    GIT_COMMITTER_DATE: iso,
-  });
 }
 
 function notePath(slug: string, period: string, config = cfg()): string {
@@ -266,71 +251,6 @@ describe("collect agent-sessions", () => {
     await collectAgentSessions(ctx(c, ["--dry-run"]));
     expect(existsSync(join(c.brains.personal, "daily"))).toBe(false);
     expect(existsSync(join(c.stateDir, "collectors"))).toBe(false);
-  });
-});
-
-// ---- git-activity -------------------------------------------------------------------------------
-
-describe("collect git-activity", () => {
-  function makeRepo(name: string): string {
-    const repo = join(root, "source", name);
-    mkdirSync(repo, { recursive: true });
-    sh("git", ["init", "-q", "-b", "main"], repo);
-    return repo;
-  }
-
-  test("collects own commits, skips other authors, dedupes by (repo, author timestamp)", async () => {
-    const repo = makeRepo("alpha");
-    commit(repo, "a.txt", "first mine", "2026-12-05T10:00:00Z");
-    commit(repo, "b.txt", "other person", "2026-12-05T10:30:00Z", "someone@else.test");
-    // Same author timestamp on another branch (a rebased or cherry-picked copy): one logical commit.
-    sh("git", ["checkout", "-q", "-b", "copy", "HEAD~1"], repo);
-    commit(repo, "c.txt", "first mine", "2026-12-05T10:00:00Z");
-    commit(repo, "d.txt", "second mine", "2026-12-05T11:00:00Z");
-    // A plain directory without .git is not a repo.
-    mkdirSync(join(root, "source", "not-a-repo"), { recursive: true });
-
-    const c = cfg();
-    await collectGitActivity(ctx(c));
-    const day = dayOf("2026-12-05T10:00:00Z");
-    const text = readFileSync(notePath("git-activity", day), "utf8") + (dayOf("2026-12-05T11:00:00Z") === day ? "" : readFileSync(notePath("git-activity", dayOf("2026-12-05T11:00:00Z")), "utf8"));
-    expect((text.match(/first mine/g) ?? []).length).toBe(1);
-    expect(text).toContain("second mine");
-    expect(text).not.toContain("other person");
-    expect(text).toContain("<!-- entry:2026-12-05T10:00:00Z:git:alpha:0 -->");
-    expect(text).toContain("[git alpha]");
-  });
-
-  test("second run changes nothing", async () => {
-    const repo = makeRepo("beta");
-    commit(repo, "a.txt", "only commit", "2026-12-05T10:00:00Z");
-    const c = cfg();
-    await collectGitActivity(ctx(c));
-    const p = notePath("git-activity", dayOf("2026-12-05T10:00:00Z"));
-    const before = readFileSync(p, "utf8");
-    const mtime = statSync(p).mtimeMs;
-    const r = await collectGitActivity(ctx(c));
-    expect(readFileSync(p, "utf8")).toBe(before);
-    expect(statSync(p).mtimeMs).toBe(mtime);
-    expect(r.summary).toContain("0 new commit entries");
-  });
-
-  test("redacts secrets in commit subjects", async () => {
-    const repo = makeRepo("gamma");
-    commit(repo, "a.txt", `rotate ${FAKE_KEY} now`, "2026-12-05T10:00:00Z");
-    await collectGitActivity(ctx(cfg()));
-    const text = readFileSync(notePath("git-activity", dayOf("2026-12-05T10:00:00Z")), "utf8");
-    expect(text).not.toContain(FAKE_KEY);
-    expect(text).toContain("[REDACTED]");
-  });
-
-  test("no git email means a quiet skip", async () => {
-    const c = ctx(cfg());
-    c.env = { ...c.env, BRAIN_AUTO_GIT_EMAIL: "" };
-    // HOME points at the empty temp dir, so `git config --global` finds nothing.
-    c.config = { ...c.config, home: root };
-    const r = await collectGitActivity(c);
-    expect(r.summary).toContain("skipped");
   });
 });
 

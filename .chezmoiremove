@@ -1,2 +1,3 @@
 .config/zsh/aliases.zsh
 .config/zsh/git-cleanup.zsh
+Library/LaunchAgents/com.user.collect-git-activity.plist
