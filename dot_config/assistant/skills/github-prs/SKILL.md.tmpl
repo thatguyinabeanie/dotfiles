@@ -7,8 +7,9 @@ description: Use when creating a GitHub pull request, writing or editing a PR de
 
 ## Comments and reviews
 
-- When posting comments on GitHub (issues, PRs, etc.), always sign off to indicate Claude posted
-  it, not the user directly. Append: "🤖 Generated with Claude Code"
+- When posting comments on GitHub (issues, PRs, etc.), always sign off to indicate an AI agent
+  posted it, not the user directly. Append "🤖 Generated with <agent>", where `<agent>` is the
+  agent writing the comment (for example Claude Code, Codex, opencode, Gemini CLI, or Antigravity).
 - Never post PR comments one by one. Each one fires a notification and bombards the PR author.
   Batch them into a single GitHub review and leave that review pending (not submitted), so I can
   inspect the comments before submitting it myself.
@@ -18,15 +19,20 @@ description: Use when creating a GitHub pull request, writing or editing a PR de
 - Keep PR comments brief and in plain, simple wording: state the issue and the fix, skip lengthy
   prose and rationale.
 - Start each review comment with a label emoji that tells the author how much it matters, using
-  the categories from the Code Review rules: 🎯 blocks the ticket, 🐛 bug or risk, ✨ nice to
+  the categories from the Code Review rules: {{ if eq .WORK_ENVIRONMENT true }}🎯 blocks the ticket{{ else }}🎯 blocks the merge{{ end }}, 🐛 bug or risk, ✨ nice to
   have, 🧹 nit, ❓ question. Then add at most one feeling emoji where it fits, never on 🎯 or 🐛
   comments. For example: `🧹 Nit: this could use the existing helper. Not a blocker 🙂`
 
 ## Creating a PR
 
+{{ if eq .WORK_ENVIRONMENT true -}}
 - When the AI agent did most of the implementation, apply the label `> 90% ai generated`
   (`gh pr create --label "> 90% ai generated"`). If the repo has no such label, tell me instead
   of creating it.
+{{ else -}}
+- This is a personal repo: keep the PR lightweight, with no ticket tracker steps and no org
+  owner-review steps.
+{{ end -}}
 - Write PR descriptions with clean hierarchical structure (headings, bullet points) instead of
   heavy paragraph prose. Use emoji to label/categorize sections, for example 🐛 for a bug fix,
   ✨ for a feature, ⚠️ for a breaking change.

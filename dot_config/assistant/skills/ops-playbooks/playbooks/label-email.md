@@ -21,5 +21,5 @@ This playbook never sends, deletes, or archives.**
 **Reply:** per label, the applied count versus the read-back count, the list of threads left unlabeled with the reason,
 and any label whose counts differ.
 
-Source runbook: /Users/gmendoza/.local/share/obsidian/03-areas/assistant/runbooks/Label Email.md
+Source runbook: ~/.local/share/brain/03-areas/assistant/runbooks/Label Email.md
 (as of December 5, 2026)

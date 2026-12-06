@@ -9,6 +9,7 @@ Move what this session learned out of the conversation and into the brains, so t
 (on this machine or the other laptop) starts from it. Agents keep the brains current as they go;
 this skill is the explicit "do it now" pass.
 
+{{ if eq .WORK_ENVIRONMENT true -}}
 ## Brains and what goes where
 
 | Brain | Path | Holds |
@@ -23,6 +24,16 @@ Routing rules, in order:
 2. Anything else about the user's work → personal work brain.
 3. Everything else → personal brain.
 4. Not sure → personal work brain's `daily/` note for today, tagged `#triage`.
+{{- else -}}
+## Brains and what goes where
+
+| Brain | Path | Holds |
+|---|---|---|
+| Personal | `~/.local/share/brain` | Personal life, personal projects, Todo, assistant setup (`03-areas/assistant/`), everything on this machine |
+
+Route everything to the personal brain. This is the personal home Mac: never write or copy work
+content here.
+{{- end }}
 
 If a decision is a standing invariant that a fresh agent would plausibly violate by default (and
 contains no secrets or private details), also propose promoting a short rule into
@@ -42,10 +53,8 @@ contains no secrets or private details), also propose promoting a short rule int
 4. **Cite sources** for facts: file path, URL, ticket key, or command. Mark inferences as inferred.
 5. **Report** in a few lines: files touched, what went where, and anything held back.
 
-## Never
-
-- Write secrets, tokens, or pasted keys into any brain, even partially.
-- Run git in `~/.local/share/brain` (Obsidian Git syncs it).
-- Push the work brain or the shared brain without asking.
-- Copy whole connector outputs (emails, Slack threads, page dumps); summarize and link instead.
-- Use em-dashes. Use US dates.
+{{ template "skills/brain-guardrails.md" . -}}
+{{ if eq .WORK_ENVIRONMENT true -}}
+- **Ask before pushing:** Never push the work brain or the shared brain without asking.
+{{ end -}}
+- **No raw dumps:** Never copy whole connector outputs (emails, Slack threads, page dumps); summarize and link instead.

@@ -4,10 +4,10 @@
 reaped.**
 
 1. Read the report from the worker's `✅ <name>: ... Report: <path>` message with `head -60 <report>`. Keep the result
-   line and anything marked `needs you`. Destinations are `~/.local/share/obsidian/Todo.md`,
-   `~/.local/share/obsidian/03-areas/assistant/Orchestrator Handoff.md`, the memory folder
+   line and anything marked `needs you`. Destinations are `~/.local/share/brain/Todo.md`,
+   `~/.local/share/brain/03-areas/assistant/Orchestrator Handoff.md`, the memory folder
    `~/.claude/projects/-Users-gmendoza-source/memory/`, and today's daily note
-   `~/.local/share/obsidian/daily/<date>.md`.
+   `~/.local/share/brain/daily/<date>.md`.
 2. Todo. Re-read `Todo.md` right before editing, make a targeted edit (a small Python `re.sub` with `count=1`, or the
    Edit tool), and move the item to Done or add the follow-up. Never rewrite the file whole, since other sessions edit
    it too. Record `grep -c '^- \[ \]' Todo.md` before and after.
@@ -16,7 +16,7 @@ reaped.**
 4. Memory. Save only non-obvious facts or user guidance: write the memory file, then append one pointer line to
    `MEMORY.md` with `>>`. `MEMORY.md` is append-only. Memory holds decisions and pointers, not pasted service output.
    skip: the report holds no non-obvious fact or user guidance.
-5. Daily note. Append with `cat >> ~/.local/share/obsidian/daily/<date>.md <<'EOF'` and cite the report path and an
+5. Daily note. Append with `cat >> ~/.local/share/brain/daily/<date>.md <<'EOF'` and cite the report path and an
    as-of date.
 6. Keep work content in the work brain only. The personal vault syncs between machines. Never copy pasted keys or
    secrets from transcripts into notes. If you use `sed -i`, note that `sed` is GNU here, so write
@@ -32,5 +32,5 @@ reaped.**
 **Reply:** the report's result line, each destination edited with the line added, the open-item counts before and after,
 and anything marked `needs you`.
 
-Source runbook: /Users/gmendoza/.local/share/obsidian/03-areas/assistant/runbooks/Ingest Worker Report.md
+Source runbook: ~/.local/share/brain/03-areas/assistant/runbooks/Ingest Worker Report.md
 (as of December 5, 2026)

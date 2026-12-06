@@ -1,6 +1,6 @@
 ---
 name: git-workflow
-description: Use when committing, pushing, branching, or opening a PR as part of a coding task, and when checking CI status or troubleshooting CI failures, including CircleCI.
+description: Use when committing, pushing, branching, or opening a PR as part of a coding task, and when checking CI status or troubleshooting CI failures{{ if eq .WORK_ENVIRONMENT true }}, including CircleCI{{ end }}.
 ---
 
 # Git Workflow
@@ -23,5 +23,7 @@ description: Use when committing, pushing, branching, or opening a PR as part of
   branch/PR. Many CI systems cancel the current run when a new push lands on the same ref, so
   pushing mid-run usually wastes that run. Push right away when the in-flight run's result no
   longer matters, for example when it's already stale or covers a change you're superseding.
+{{- if eq .WORK_ENVIRONMENT true }}
 - For CircleCI questions or CI troubleshooting, use the CircleCI MCP tools instead of the
   `circleci` CLI. No `CIRCLECI_TOKEN` needed, the MCP server handles auth.
+{{- end }}

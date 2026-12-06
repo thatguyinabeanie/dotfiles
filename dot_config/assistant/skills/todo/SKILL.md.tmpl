@@ -1,0 +1,34 @@
+---
+name: todo
+description: Use when the user runs /todo or asks to add, list, check off, or organize todo items in their brain's Todo.md file.
+---
+
+# Todo
+
+Manage the active brain's `Todo.md` file consistently across all agents.
+
+## Target file
+
+{{- if eq .WORK_ENVIRONMENT true }}
+- **Work todos (default on this work Mac):** `$WORK_BRAIN_DIR/Todo.md`. Read `WORK_BRAIN_DIR` from `~/.config/assistant/brains.conf`; default `~/.local/share/work-brain/Todo.md`.
+- **Personal todos (only when the user says personal):** `~/.local/share/brain/Todo.md`. Never put work content in the personal brain.
+{{- else }}
+- **Target file:** `~/.local/share/brain/Todo.md` (the one `Todo.md` of the personal brain).
+{{- end }}
+
+## Actions
+
+Parse the user's request after `/todo`:
+
+1. **Add (`/todo <item>`, default when given text):**
+   - Pick the matching section. Default is `## 📋 Up next`. Use `## 🎯 What matters first` if the item is urgent or top priority, and `## ⏳ Waiting on you` if it waits on a user decision.
+   - Insert `- [ ] <concise item> (added MM/DD/YYYY)` at the **top** of that section (newest first).
+2. **List (`/todo` with no args, or `/todo list`):**
+   - Show a short, scannable digest: all items in `## 🎯 What matters first`, plus the top 5 items in `## ⏳ Waiting on you` and `## 📋 Up next`. Do not dump the whole file.
+3. **Complete (`/todo done <match>`):**
+   - Find the matching unchecked item (ask which one if several match).
+   - Mark it `- [x]`, append `(done MM/DD/YYYY)`, and move it to the top of `## ✅ Done`.
+4. **Move (`/todo move <match> <section>`):**
+   - Move the item to the top of the requested section.
+
+{{ template "skills/brain-guardrails.md" . }}

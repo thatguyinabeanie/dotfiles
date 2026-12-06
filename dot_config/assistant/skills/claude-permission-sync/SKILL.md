@@ -18,14 +18,17 @@ directly works only until the next `chezmoi apply`, which overwrites all five.
 | Drift check | One-liner under "Recovering drift" below | Shows every live change the next apply would drop |
 
 **Managed keys:** `permissions.allow`, `permissions.deny`, `permissions.ask`, `hooks`, and
-`autoMode`. The permissions lists are merged into the existing `permissions` object. `hooks`
-and `autoMode` come from `claude_settings` in the same YAML file and are **replaced
-wholesale** on apply, so a hook or autoMode line added only to the live file is lost.
+`autoMode`. The permissions lists are merged into the existing `permissions` object, and the
+brain directories are merged into `permissions.additionalDirectories` (existing entries are
+kept; `~/.local/share/work-brain` is added only when `WORK_ENVIRONMENT` is true). `hooks` and
+`autoMode` come from `claude_settings` in the same YAML file. `autoMode` is **replaced
+wholesale** on apply. For `hooks`, the chezmoi-declared hooks replace what is on disk, except any
+hook group whose command contains `__claudebar_hook`, which is app-owned and preserved. So a
+hook or autoMode line added only to the live file is lost, except for ClaudeBar's own hooks.
 
 These pass through untouched, so Claude Code stays free to write them at runtime:
 
-- Permission siblings: `defaultMode`, `disableAutoMode`, `disableBypassPermissionsMode`,
-  `additionalDirectories`
+- Permission siblings: `defaultMode`, `disableAutoMode`, `disableBypassPermissionsMode`
 - Everything else top-level: `theme`, `model`, `modelSettings`, `effortLevel`, `editorMode`,
   `outputStyle`, `enabledPlugins`, `extraKnownMarketplaces`, `mcpServers`, `statusLine`,
   `worktree`, and the notification/toggle keys

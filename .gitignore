@@ -14,7 +14,9 @@
 !docs/**/*.md
 !dot_config/opencode/*/*.md
 !dot_claude/rules/*.md
-!dot_claude/skills/*/*.md
+!dot_config/assistant/skills/*/*.md
+!dot_config/assistant/skills/*/*/*.md
+!.chezmoitemplates/skills/*.md
 !.chezmoitemplates/agent-context/*.md
 !dot_gemini/config/agents/*.md
 !dot_gemini/config/rules/*.md
@@ -26,8 +28,8 @@
 !.opencode/*/*.md
 # Un-hide source files that the *.md and *.sh rules above caught by accident (privacy-scanned 12/05/2026)
 !dot_claude/worker-brief.md
-!dot_claude/skills/ops-playbooks/playbooks/*.md
 !dot_config/brain-backup/prompt.md
+!dot_config/brain-distill/*.md
 !dot_config/goal-checkup/prompt.md
 !dot_config/self-reflect/prompt*.md
 !dot_local/lib/claude-digest.sh

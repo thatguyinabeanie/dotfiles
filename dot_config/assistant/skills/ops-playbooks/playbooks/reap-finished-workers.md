@@ -24,5 +24,5 @@ working pane.**
 **Reply:** the `closed <name>` lines, any `kept ...` lines with their reasons, and the four Proof results including the
 orchestrator pane ID.
 
-Source runbook: /Users/gmendoza/.local/share/obsidian/03-areas/assistant/runbooks/Reap Finished Workers.md
+Source runbook: ~/.local/share/brain/03-areas/assistant/runbooks/Reap Finished Workers.md
 (as of December 5, 2026)

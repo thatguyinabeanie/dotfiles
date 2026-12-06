@@ -23,5 +23,5 @@ schedule, without touching any existing event.**
 **Reply:** the item count versus the number of events found on read-back, the scheduled times in CT, the plan note path,
 and a statement that no existing event was modified.
 
-Source runbook: /Users/gmendoza/.local/share/obsidian/03-areas/assistant/runbooks/Schedule Calendar Blocks.md
+Source runbook: ~/.local/share/brain/03-areas/assistant/runbooks/Schedule Calendar Blocks.md
 (as of December 5, 2026)

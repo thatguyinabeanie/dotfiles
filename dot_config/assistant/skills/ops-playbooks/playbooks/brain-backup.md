@@ -7,7 +7,7 @@ The procedure itself lives in `~/.claude/skills/brain-sync/SKILL.md`, so do not 
    work facts out of the vault, which syncs across machines, and route them to the work brain only.
 2. Run the `brain-dump` skill for this conversation. Its routing rules live in that skill.
 3. Run `brain-backup now` (installed at `~/.local/bin/brain-backup`). Never run git by hand in
-   `~/.local/share/obsidian`, because it collides with obsidian-git auto-commits.
+   `~/.local/share/brain`, because it collides with obsidian-git auto-commits.
 4. Read the result lines with `tail -8 ~/.local/state/assistant/brain-backup.log`. If the log shows a conflict, a lock
    skip, or a blocked secret scan, say so and stop. If gitleaks prints
    `mise ERROR No version is set for shim: gitleaks`, confirm with `gitleaks version` before relying on the secret scan.
@@ -20,5 +20,5 @@ The procedure itself lives in `~/.claude/skills/brain-sync/SKILL.md`, so do not 
 **Reply:** the two pushed SHAs (personal work brain and vault), or the exact log line for any conflict, lock skip, or blocked
 secret scan.
 
-Source runbook: /Users/gmendoza/.local/share/obsidian/03-areas/assistant/runbooks/Brain Backup.md
+Source runbook: ~/.local/share/brain/03-areas/assistant/runbooks/Brain Backup.md
 (as of December 5, 2026)

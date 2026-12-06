@@ -59,3 +59,15 @@ Library/LaunchAgents/com.user.reminders-tick.plist
 .config/gh-dash
 .config/tmuxinator/dash.yml
 {{- end }}
+
+# work-only skills and playbooks (also hidden from the ops-playbooks table by its template)
+{{- if ne .WORK_ENVIRONMENT true }}
+.config/assistant/skills/jira-tickets
+.config/assistant/skills/jira-epic-breakdown
+.config/assistant/skills/ops-playbooks/playbooks/brain-backup.md
+.config/assistant/skills/ops-playbooks/playbooks/digest-prs-and-jira.md
+.config/assistant/skills/ops-playbooks/playbooks/label-email.md
+.config/assistant/skills/ops-playbooks/playbooks/schedule-calendar-blocks.md
+.claude/skills/jira-tickets
+.claude/skills/jira-epic-breakdown
+{{- end }}

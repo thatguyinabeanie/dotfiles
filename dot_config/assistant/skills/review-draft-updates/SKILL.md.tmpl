@@ -11,15 +11,17 @@ through each draft, applies only what they choose, and then checks skill names.
 
 ## Paths
 
-- Drafts: `~/.local/share/obsidian/03-areas/assistant/reflections/drafts/YYYY-MM-DD <skill-name>.md`
+- Drafts: `~/.local/share/brain/03-areas/assistant/reflections/drafts/YYYY-MM-DD <skill-name>.md`
 - Finished drafts go to `drafts/done/`, rejected ones to `drafts/rejected/` (same folder).
-- Todo list: `~/.local/share/obsidian/Todo.md`. A draft's line looks like
+- Todo list: `~/.local/share/brain/Todo.md`. A draft's line looks like
   `- [ ] **Skill draft: <skill-name>.** When: ... Kind: skill draft. Why: .... Draft: <draft path>.`
-- Skills live in the chezmoi source: `~/.local/share/chezmoi/dot_claude/skills/<name>/SKILL.md`.
-  `~/.claude/skills/` is a plain directory that `chezmoi apply` copies into. Edit the chezmoi
-  source, never `~/.claude/skills/` directly, or the next apply overwrites the edit. Runbooks and
-  rules follow the same pattern (for example `dot_claude/rules/`); use the target path the draft
-  names, mapped to its chezmoi source.
+- Skills live in the chezmoi source:
+  `~/.local/share/chezmoi/dot_config/assistant/skills/<name>/SKILL.md` (or `SKILL.md.tmpl` when
+  the skill is templated). `chezmoi apply` renders them once into `~/.config/assistant/skills/`,
+  and each agent reads them through symlinks (`~/.claude/skills/<name>`, `~/.agents/skills`).
+  Edit the chezmoi source, never the rendered or symlinked copies, or the next apply overwrites
+  the edit. Runbooks and rules follow the same pattern (for example `dot_claude/rules/`); use the
+  target path the draft names, mapped to its chezmoi source.
 
 ## Rules
 
@@ -60,7 +62,7 @@ through each draft, applies only what they choose, and then checks skill names.
    - **Skip:** leave the draft and its Todo line untouched.
 
 4. **Naming review.** Run this after the drafts, or alone if there were none. Read the names and
-   descriptions of the skills in `~/.local/share/chezmoi/dot_claude/skills/`. Plugin skills are
+   descriptions of the skills in `~/.local/share/chezmoi/dot_config/assistant/skills/`. Plugin skills are
    read-only context: never rename those. Flag a skill when:
    - its name does not match what it does,
    - its name overlaps or can be confused with another skill,
@@ -73,12 +75,14 @@ through each draft, applies only what they choose, and then checks skill names.
    1. Move the directory in the chezmoi source with `git mv` if tracked, otherwise `mv`.
    2. Update `name:` in the frontmatter.
    3. Search for the old name in: `~/.local/share/chezmoi/dot_claude/symlink_CLAUDE.md.tmpl`,
-      `~/.local/share/chezmoi/dot_claude/rules/`, other skills, notes in `~/.local/share/obsidian`
-      and the personal work brain (directory set in `~/.config/assistant/brains.conf`), and the memory directory
-      `~/.claude/projects/-Users-gmendoza-source/memory/`.
+      `~/.local/share/chezmoi/dot_claude/rules/`, other skills, notes in `~/.local/share/brain`
+{{- if eq .WORK_ENVIRONMENT true }}
+      and the personal work brain (directory set in `~/.config/assistant/brains.conf`)
+{{- end }}, and the memory directory
+      `~/.claude/projects/-Users-<user>-source/memory/` (the memory directory of the `~/source` project).
    4. List every hit. Update them only after the user OKs the list.
-   5. Remind the user that `chezmoi apply` copies new files but may leave the old directory in
-      `~/.claude/skills/`; ask before removing it.
+   5. Remind the user that `chezmoi apply` creates the new per-skill symlink in
+      `~/.claude/skills/` but may leave the old one; ask before removing it.
 
 5. **Wrap up.** Summarize in a short list: approved, edited, rejected, skipped, renamed. Remind
    the user that nothing is committed. Do not offer more work.

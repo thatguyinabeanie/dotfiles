@@ -4,7 +4,7 @@
 disturbing other Claude sessions or the `ghostty` session.**
 
 1. List the pane IDs of everything that must survive, and the target session and window names (see
-   `~/.local/share/obsidian/03-areas/assistant/tmux Naming.md`). Check session names with `tmux list-sessions` before
+   `~/.local/share/brain/03-areas/assistant/tmux Naming.md`). Check session names with `tmux list-sessions` before
    using one. Target panes by ID (`%NNN`) and windows by ID (`@N`), never by position like `:1.2`.
 2. Snapshot first, outside the repo, in the scratchpad:
    `tmux list-panes -a -F '#{pane_id} #{pane_current_command} #{pane_current_path}' | sort > "$OUT/tmux-before.txt"`.
@@ -31,5 +31,5 @@ disturbing other Claude sessions or the `ghostty` session.**
 **Reply:** the empty `comm` result, whether `ghostty` is still listed, the final window layout, and your own session and
 window name.
 
-Source runbook: /Users/gmendoza/.local/share/obsidian/03-areas/assistant/runbooks/Reorganize tmux Safely.md
+Source runbook: ~/.local/share/brain/03-areas/assistant/runbooks/Reorganize tmux Safely.md
 (as of December 5, 2026)
