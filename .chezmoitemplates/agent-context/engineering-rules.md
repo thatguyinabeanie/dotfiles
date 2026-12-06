@@ -40,6 +40,11 @@ subagents, and workers), and it is my standing approval to commit and push there
   rules above. Never force push: GitHub rejects it on `main` (ruleset `da-rules`), so a rejected
   push means pull and rebase your own commits, not force.
 - One committer at a time. When you orchestrate subagents, you make the commits and they do not.
+- When `chezmoi diff`, `chezmoi status`, or an apply prompt shows a difference, read the diff and
+  work out its cause before anything else. Do not overwrite it with `--force` or skip it. For each
+  target, say whether it is expected from your change, another session's uncommitted work, or drift
+  on disk (a manual edit, or a tool such as `mise use -g` writing to a managed file), and what
+  should happen: bring the change into the source, apply over it, or ask me.
 
 ### "Done" means CI is green
 
