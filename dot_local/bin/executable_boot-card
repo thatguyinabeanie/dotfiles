@@ -120,13 +120,28 @@ index_map() {
   return 0
 }
 
+# git_line <label> <dir>: one line with the uncommitted file count and commits ahead of origin.
+# Local git only (no fetch, no network), so "ahead" counts against the last known origin ref.
+# Prints nothing on any error (not a repo, no upstream, git missing): a boot card must not break.
+git_line() {
+  local dirty ahead
+  [ -d "$2/.git" ] || return 0
+  dirty=$(git -C "$2" status --porcelain 2>/dev/null | wc -l | tr -d ' ') || return 0
+  ahead=$(git -C "$2" rev-list --count '@{u}..HEAD' 2>/dev/null) || return 0
+  [ -n "$dirty" ] && [ -n "$ahead" ] || return 0
+  echo "  $1 git: $dirty uncommitted, $ahead ahead of origin"
+  return 0
+}
+
 echo "🗺️ Brain indexes (read Index.md first)"
 if [ "$WORK" = true ] && [ -n "$WORK_BRAIN" ]; then
+  git_line "Work" "$WORK_BRAIN"
   index_map "Work" "$WORK_BRAIN/Index.md"
   for p in "$WORK_BRAIN/machine/README.md" "$WORK_BRAIN/Projects.md"; do
     [ -f "$p" ] && echo "  ${p/#$HOME/\~}"
   done
 fi
+git_line "Personal" "$OBSIDIAN"
 index_map "Personal" "$OBSIDIAN/Index.md"
 for p in "$OBSIDIAN/CLAUDE.md" "$OBSIDIAN/Projects.md"; do
   [ -f "$p" ] && echo "  ${p/#$HOME/\~}"

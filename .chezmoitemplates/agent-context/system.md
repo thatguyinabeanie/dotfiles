@@ -50,6 +50,22 @@
   rule to the chezmoi context templates (`.chezmoitemplates/agent-context/`) rather than leaving it
   in a brain note only.
 
+## Brains live in their remotes
+
+Decided 12/05/2026. A brain's remote repository is the real brain, and the local clone is a working
+copy. This replaces the old rule "never run git in `~/.local/share/brain`".
+
+- Only the home Mac pushes to the personal brain (`~/.local/share/brain`, remote
+  `thatguyinabeanie/obsidian-vault`, private, branch `main`). Only a work Mac pushes to the work
+  brain. Never push a brain from the other kind of machine.
+- Commit and push brain changes soon after you write them. Batch them into logically grouped
+  commits with clear messages, and stage explicit paths.
+- Run `git pull --rebase` before every push. Never force push. Never use `--no-verify`: the
+  `brain-gate` pre-commit hook must pass.
+- At the end of a session, commit leftover brain changes in logical groups, even ones another
+  session made. Everything in the brain is mine, and unpushed notes are what is at risk.
+- Obsidian Git auto-commit is off so agents own the commit messages. Its pull-before-push stays on.
+
 ## Authenticated Services: MCP Fallbacks
 
 For services that need an authenticated login (GitHub, Atlassian tools, Slack, and so on), when

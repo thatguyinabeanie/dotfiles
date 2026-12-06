@@ -13,8 +13,9 @@
 #   "brain sync: <timestamp> (<host>)", push. It is skipped when .git/index.lock exists (another git
 #   is working) and aborted cleanly on a conflict. Its pre-commit hook (brain-gate) can refuse the
 #   commit when a work card breaks the rules; the refusal is logged and the sync retries next run.
-#   Git runs in the vault only from this script, by the user's explicit decision (12/05/2026);
-#   agents still never run git there by hand. Obsidian Git is off, so this is the only vault writer.
+#   Brain policy (12/05/2026): a brain's remote is the real brain. This script is the scripted
+#   committer on a work Mac; agents may also commit and push brain changes themselves (explicit
+#   paths, pull --rebase first, never force, never --no-verify). Obsidian Git auto-commit is off.
 #   now        manual fast path: skip the day, time, and vacation guards and harvest right away,
 #              then sync every brain, the same as an hourly run. The work-machine guard still applies.
 #   The work brain is WORK_BRAIN_DIR from the optional local brains config

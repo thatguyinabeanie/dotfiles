@@ -56,7 +56,7 @@ function hhmmss(d = new Date()): string {
   return `${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
-/** patch(1), not git: the brain guardrails say never to run git in the personal brain (Obsidian Git owns it). */
+/** patch(1), not git: a reverse patch undoes only this run's edits, while a git revert could also undo other sessions' commits. */
 export function undoCommand(brainRoot: string, patchPath: string, home: string): string {
   // $HOME, not ~: the paths are double-quoted (they can contain spaces) and ~ does not expand in quotes.
   const h = (p: string) => (p.startsWith(home + sep) ? `$HOME${p.slice(home.length)}` : p);

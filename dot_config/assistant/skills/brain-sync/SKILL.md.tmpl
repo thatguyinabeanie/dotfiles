@@ -10,8 +10,8 @@ The fast "save everything now" path. Two steps, in order:
    receive work content, because it syncs across machines.
 2. **Sync both brains.** Run `brain-backup now` (installed at `~/.local/bin/brain-backup`).
    It skips the time and vacation guards, harvests recent messages, then commits and pushes
-   the personal work brain and the vault. It does the vault's git itself: never run git in
-   `~/.local/share/brain` by hand.
+   the personal work brain and the vault. It does the git itself, so do not hand-run git in
+   either brain for this step.
 
 Then report in a few lines: what step 1 wrote, and the result lines of step 2 from
 `~/.local/state/assistant/brain-backup.log` (commit hashes pushed, or the error). If step 2
@@ -25,9 +25,19 @@ The fast "save everything now" path on the personal home Mac.
 
 1. **Dump this conversation.** Invoke the `brain-dump` skill for the current conversation and
    follow its routing rules.
-2. **No backup step here.** Obsidian Git syncs the personal brain (`~/.local/share/brain`)
-   automatically, and `brain-backup` is not installed on this machine. Never run git in
-   `~/.local/share/brain` by hand.
+2. **Commit and push the personal brain yourself.** The remote is the real brain
+   (`thatguyinabeanie/obsidian-vault`, branch `main`), and this home Mac is the only machine that
+   pushes it. `brain-backup` is not installed here, and Obsidian Git auto-commit is off.
+   1. `git -C ~/.local/share/brain status --porcelain` lists everything uncommitted, including
+      changes other sessions made. All of it belongs to the user, so include it.
+   2. Group the changes logically (for example by folder or topic). For each group, stage explicit
+      paths with `git add -- <paths>` (never `git add -A`) and commit with a clear message.
+   3. `git -C ~/.local/share/brain pull --rebase`, then `git -C ~/.local/share/brain push`.
+   4. Never force push and never use `--no-verify`: the `brain-gate` pre-commit hook must pass. If
+      the hook refuses a commit, a rebase conflicts, or the push is rejected, say so plainly and
+      stop.
 
-Then report in a few lines what step 1 wrote.
+Then report in a few lines what step 1 wrote and the commit hashes pushed in step 2, confirmed with
+`git -C ~/.local/share/brain log --oneline -5` and
+`git -C ~/.local/share/brain rev-list --count @{u}..HEAD` (0 means nothing is left unpushed).
 {{- end }}

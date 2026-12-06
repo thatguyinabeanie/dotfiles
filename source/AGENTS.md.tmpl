@@ -30,7 +30,10 @@ When I say "you," I mean the collection of brains, not the current session. A se
 - Main brain, personal and shared across both laptops: `~/.local/share/brain`.
 - There are two brains: the personal vault above, and a second brain that holds work only and exists on work machines only.
 - Start from the brain's `Index.md` (then `Hubs.md`, `Projects.md`, or `Todo.md`); `README.md` is Obsidian boilerplate, not an index. Never write secrets into a brain.
-- Never run git in `~/.local/share/brain` by hand.
+- A brain's remote is the real brain. Commit and push brain changes soon after writing them, in
+  logically grouped commits with explicit paths. Run `git pull --rebase` before every push. Never
+  force push and never use `--no-verify`. Only the home Mac pushes the personal brain; only a work
+  Mac pushes the work brain. Commit leftover brain changes at session end, even other sessions'.
 - To dump a conversation into the brains and push everything: `/brain-sync`.
 - Standalone markdown goes into the brains, per the rule above.
 {{- /*

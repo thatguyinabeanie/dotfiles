@@ -92,7 +92,7 @@ Runbook: `~/.local/share/brain/03-areas/assistant/runbooks/Brain Auto.md`.
 - Test against a scratch brain with the env overrides (below). Never the real brains.
 - `machine.conf` exists only after `chezmoi apply`. For scratch runs set `BRAIN_AUTO_MACHINE_ID`.
 - The build hook hashes `src/**/*.ts`: a new file under `src/` triggers a rebuild on the next apply.
-- Undo a distill run with `patch -R`, never git in `~/.local/share/brain`.
+- Undo a distill run with `patch -R`, not a git revert: the patch undoes only that run's edits and leaves other sessions' commits alone.
 
 Env overrides (verified in `src/lib/config.ts`, `src/collectors/shared.ts`, `src/distill/settings.ts`):
 `BRAIN_AUTO_PERSONAL_DIR`, `BRAIN_AUTO_STATE_DIR`, `BRAIN_AUTO_MACHINE_ID`, `BRAIN_AUTO_MACHINE_CONF`,

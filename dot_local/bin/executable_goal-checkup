@@ -44,7 +44,7 @@ WEEK_OF=$(date -v-"$((DOW - 1))"d +%m/%d/%Y)
 TODAY=$(date +%m/%d/%Y)
 log "start; week of ${WEEK_OF}"
 
-# Keep a copy outside the note's folder for recovery; never run git in the notes repo.
+# Keep a copy outside the note's folder for recovery, so undo does not depend on git history.
 mkdir -p "$STATE_DIR"
 cp "$NOTE" "${STATE_DIR}/note-before.md"
 cp "$NOTE" "$TMP/note-before.md"
