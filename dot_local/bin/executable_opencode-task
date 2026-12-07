@@ -93,7 +93,7 @@ EOF
     cd "$tmp/repo"
     env XDG_CONFIG_HOME="$tmp/xdg/config" XDG_DATA_HOME="$tmp/xdg/data" \
         XDG_STATE_HOME="$tmp/xdg/state" XDG_CACHE_HOME="$tmp/xdg/cache" \
-      "$oc" run --standalone --model "$model" --title "$name" --archived "$prompt" >"$out/run.log" 2>&1 || true
+      "$oc" run --standalone --model "$model" --title "$name" --archived "$prompt" 2>&1 | tee "$out/run.log" || true
     git add -A -- . ':!.refs'
     git diff --cached >"$out/patch.diff"
     git diff --cached --stat >"$out/patch.stat"
