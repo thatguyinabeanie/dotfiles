@@ -2,12 +2,12 @@
 # shellcheck disable=SC2319  # "check <name> 0 $?" after a [ test ] is the point: $? is that test
 # Test suite for dot_local/bin/executable_brain-secret-scan and the brain hook installer
 # (.chezmoiscripts/run_after_947-install-brain-gate-hook.sh). Runbook: brain runbooks/Secret Scanning.md.
-# Run: bash .scripts/test-brain-secret-scan.sh. It touches only ~/.scratch/brain-secret-scan/run (scratch
+# Run: bash .scripts/test-brain-secret-scan.sh. It touches only a temp directory it creates with mktemp (scratch
 # repos and a bare remote), never a real brain. Fake secrets are built at runtime, so no secret-shaped
 # literal sits in this file for the repo's own gitleaks scan to flag.
 set -u
 SRC="$HOME/.local/share/chezmoi"
-T="$HOME/.scratch/brain-secret-scan/run"
+T="$(mktemp -d)"
 rm -rf "$T"
 mkdir -p "$T/bin" "$T/state"
 cp "$SRC/dot_local/bin/executable_brain-gate" "$T/bin/brain-gate"

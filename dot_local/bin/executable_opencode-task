@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# opencode-task: run a FREE opencode model on a task in a throwaway clone of the public dotfiles repo,
+# then check and land the result. It never sees work content: the clone is public, the opencode config is
+# isolated (no Copilot token, no brain paths), and only opencode/*-free models are allowed.
+#
+#   opencode-task run   <name> <prompt-file> [--model opencode/<x>-free] [--ref FILE]...
+#   opencode-task check <name>                       apply the patch to a fresh clone, run cheap checks
+#   opencode-task land  <name> "<commit subject>"    apply to the dotfiles source and commit (no push)
+#   opencode-task list                               saved tasks with patch sizes
+#
+# Output lives in ${XDG_STATE_HOME:-$HOME/.local/state}/opencode-task/<name>/ (patch, log). Clones use
+# mktemp and are removed. Commit trailers for `land` come from $OPENCODE_TASK_TRAILERS (may be empty).
+# Exits non-zero when a run, check or land fails.
+set -euo pipefail
+
+REPO_URL="https://github.com/thatguyinabeanie/dotfiles.git"
+DEFAULT_MODEL="opencode/deepseek-v4.1-flash-free"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/opencode-task"
+
+die() { echo "opencode-task: $*" >&2; exit 1; }
+
+find_opencode() {
+  local bin
+  bin="$(cd "$HOME" && mise which opencode 2>/dev/null || true)"
+  [ -n "$bin" ] || bin="$(command -v opencode || true)"
+  [ -n "$bin" ] || die "opencode not found"
+  echo "$bin"
+}
+
+source_dir() {
+  if command -v chezmoi >/dev/null 2>&1; then chezmoi source-path; else echo "$HOME/.local/share/chezmoi"; fi
+}
+
+cmd_run() {
+  local name="${1:-}" prompt_file="${2:-}"
+  [ -n "$name" ] && [ -f "$prompt_file" ] || die "usage: run <name> <prompt-file> [--model M] [--ref FILE]..."
+  shift 2
+  local model="$DEFAULT_MODEL" refs=()
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --model) model="${2:-}"; shift 2 ;;
+      --ref) refs+=("${2:-}"); shift 2 ;;
+      *) die "unknown option $1" ;;
+    esac
+  done
+  case "$model" in
+    opencode/*-free) ;;
+    *) die "only opencode/*-free models are allowed, got: $model" ;;
+  esac
+
+  local oc tmp out
+  oc="$(find_opencode)"
+  tmp="$(mktemp -d)"
+  out="$STATE/$name"
+  mkdir -p "$out" "$tmp/xdg/config/opencode" "$tmp/xdg/data" "$tmp/xdg/state" "$tmp/xdg/cache"
+  trap 'rm -rf "$tmp"' EXIT
+
+  cat >"$tmp/xdg/config/opencode/opencode.json" <<EOF
+{
+  "\$schema": "https://opencode.ai/config.json",
+  "model": "$model",
+  "permission": { "edit": "allow", "bash": "deny", "webfetch": "deny", "external_directory": "deny" }
+}
+EOF
+  git clone -q "$REPO_URL" "$tmp/repo"
+  local ref
+  if [ "${#refs[@]}" -gt 0 ]; then
+    mkdir -p "$tmp/repo/.refs"
+    for ref in "${refs[@]}"; do cp "$ref" "$tmp/repo/.refs/"; done
+  fi
+
+  local prompt
+  prompt="$(cat "$prompt_file")"
+  [ "${#refs[@]}" -gt 0 ] && prompt="$prompt Reference files are in .refs/ (read only: never edit them)."
+
+  (
+    cd "$tmp/repo"
+    env XDG_CONFIG_HOME="$tmp/xdg/config" XDG_DATA_HOME="$tmp/xdg/data" \
+        XDG_STATE_HOME="$tmp/xdg/state" XDG_CACHE_HOME="$tmp/xdg/cache" \
+      "$oc" run --standalone --model "$model" --title "$name" --archived "$prompt" >"$out/run.log" 2>&1 || true
+    git add -A -- . ':!.refs'
+    git diff --cached >"$out/patch.diff"
+    git diff --cached --stat >"$out/patch.stat"
+  )
+  echo "run $name: model $model, patch $(wc -l <"$out/patch.diff" | tr -d ' ') lines"
+  cat "$out/patch.stat"
+}
+
+cmd_check() {
+  local name="${1:-}"
+  [ -n "$name" ] || die "usage: check <name>"
+  local patch="$STATE/$name/patch.diff"
+  [ -s "$patch" ] || die "no patch for $name"
+  local tmp rc=0 f
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  git clone -q "$REPO_URL" "$tmp/repo"
+  cd "$tmp/repo"
+  git apply --check "$patch" || die "patch does not apply to the current public repo"
+  git apply "$patch"
+  git add -A
+  step() { # step <label> <command...>: print ok or FAIL and remember a failure
+    local label="$1"; shift
+    if "$@" >/dev/null 2>&1; then echo "ok   $label"; else echo "FAIL $label"; rc=1; fi
+  }
+  while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    case "$(head -1 "$f")" in
+      '#!'*python*) step "python syntax $f" python3 -I -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$f" ;;
+      '#!'*bash* | '#!'*sh*)
+        step "bash -n $f" bash -n "$f"
+        if command -v shellcheck >/dev/null 2>&1; then step "shellcheck $f" shellcheck "$f"; fi ;;
+    esac
+  done < <(git diff --cached --name-only)
+  if command -v lefthook >/dev/null 2>&1; then step "lefthook pre-commit" lefthook run pre-commit; fi
+  if [ "$rc" -eq 0 ]; then echo "check $name: PASS"; else echo "check $name: FAIL"; fi
+  return "$rc"
+}
+
+cmd_land() {
+  local name="${1:-}" subject="${2:-}"
+  [ -n "$name" ] && [ -n "$subject" ] || die "usage: land <name> \"<commit subject>\""
+  local patch="$STATE/$name/patch.diff" src
+  [ -s "$patch" ] || die "no patch for $name"
+  src="$(source_dir)"
+  [ -z "$(git -C "$src" status --porcelain)" ] || die "dotfiles source has uncommitted changes; land refuses to mix them"
+  git -C "$src" apply --check "$patch" || die "patch does not apply to $src"
+  git -C "$src" apply "$patch"
+  git -C "$src" add -A
+  local body="Drafted by a free opencode model in an isolated clone, then checked and reviewed."
+  git -C "$src" commit -q -m "$subject
+
+$body
+${OPENCODE_TASK_TRAILERS:-}"
+  git -C "$src" log --oneline -1
+}
+
+cmd_list() {
+  local d
+  [ -d "$STATE" ] || { echo "no tasks yet"; return 0; }
+  for d in "$STATE"/*/; do
+    [ -f "${d}patch.diff" ] && echo "$(basename "$d"): $(wc -l <"${d}patch.diff" | tr -d ' ') patch lines"
+  done
+}
+
+case "${1:-}" in
+  run) shift; cmd_run "$@" ;;
+  check) shift; cmd_check "$@" ;;
+  land) shift; cmd_land "$@" ;;
+  list) cmd_list ;;
+  *) sed -n 2,13p "$0"; exit 2 ;;
+esac

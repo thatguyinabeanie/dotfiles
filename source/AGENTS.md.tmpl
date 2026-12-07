@@ -5,7 +5,7 @@ Managed by chezmoi: edit source/AGENTS.md.tmpl in the dotfiles repo (chezmoi edi
 This applies to any agent started from `~/source/` or any directory nested under it.
 
 When you write a standalone markdown file, put it straight into the right brain, filed in an
-organized way. Do not put it in `~/.scratch` or `<repo>/.md-files/`.
+organized way. Do not put it in `<repo>/.md-files/`.
 
 - **Standalone** means a markdown file you write on your own or because I asked for one: notes,
   reports, research write-ups, designs, drafts, and similar.
@@ -14,8 +14,9 @@ organized way. Do not put it in `~/.scratch` or `<repo>/.md-files/`.
   personal vault.
 - Follow the target brain's own `README` or `CLAUDE.md` conventions and the `brain-dump` skill's
   routing rules to pick the folder and name.
-- **Throwaway files** (logs, backups, temp output, scripts) go in `~/.scratch` or the session
-  scratchpad, not in a brain.
+- **Throwaway files** (logs, backups, temp output, scripts) go in the session
+  scratchpad or the OS temp directory (`$TMPDIR`), never in a brain, never directly in the home
+  directory. `~/.scratch` is retired: never read from it or write to it, on any machine.
 - **Files that belong to a repo** stay in the repo: `README.md`, `CLAUDE.md`, `CHANGELOG.md`,
   docs the repo already keeps, and files a skill or plugin writes to its own location. For
   example, pstack writes its audit files where its playbooks say, and planning skills may write

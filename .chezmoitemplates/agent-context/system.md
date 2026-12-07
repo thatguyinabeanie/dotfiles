@@ -7,7 +7,9 @@
   brains, filed in an organized way: work content to the work brain on work machines, personal
   content to the personal vault (`~/.local/share/brain`). Never put work content in the personal
   vault. Follow the target brain's own conventions and the `brain-dump` skill's routing rules.
-- Throwaway working files (logs, backups, temp output, scripts) go under `~/.scratch/`.
+- Throwaway working files (logs, backups, temp output, scripts) go in the session scratchpad or the OS
+  temp directory (`$TMPDIR`), never directly in the home directory. `~/.scratch` is retired: never read
+  from it or write to it, on any machine.
 - Repo work, and files a skill or plugin writes to its own location, stay inside the repo under
   `~/source/`.
 
@@ -52,8 +54,8 @@
 
 ## Brains live in their remotes
 
-Decided 12/05/2026. A brain's remote repository is the real brain, and the local clone is a working
-copy. This replaces the old rule "never run git in `~/.local/share/brain`".
+Decided on December 5, 2026. A brain's remote repository is the real brain, and the local clone is a working
+copy. This replaces the old rule, which said never to run git in `~/.local/share/brain`.
 
 - Only the home Mac pushes to the personal brain (`~/.local/share/brain`, remote
   `thatguyinabeanie/obsidian-vault`, private, branch `main`). Only a work Mac pushes to the work
@@ -69,7 +71,7 @@ copy. This replaces the old rule "never run git in `~/.local/share/brain`".
   remove it from history. Runbook: brain `03-areas/assistant/runbooks/Secret Scanning.md`.
 - At the end of a session, commit leftover brain changes in logical groups, even ones another
   session made. Everything in the brain is mine, and unpushed notes are what is at risk.
-- Obsidian Git stays disabled (decided 12/06/2026). Agents commit and push the brain and own the
+- Obsidian Git stays disabled (decided on December 6, 2026). Agents commit and push the brain and own the
   commit messages.
 
 ## Authenticated Services: MCP Fallbacks
@@ -95,8 +97,8 @@ Load the matching skill before starting these tasks:
 ## pstack Precedence
 
 When pstack (`poteto-mode`, its playbooks, `worker.md`) conflicts with my rules, mine win. This
-covers its Autonomy section ("Just do it", "Never Block on the Human"), its reply style (prose, no
-headers), and `worker.md` ("never ask a question", "never a draft PR", its PR body format).
+covers its Autonomy section (the lines that say to just do it and never block on the human), its reply style (prose, no
+headers), and `worker.md` (never ask a question, never a draft PR, its PR body format).
 When they disagree on something that affects the current task, tell me directly: what differs, why,
 where (file and line for both), and which one you are following.
 

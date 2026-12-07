@@ -14,7 +14,6 @@ mise.local.toml
 lefthook.yml
 .augmentignore
 vendor/bundle/ruby
-.scratch
 .undotree
 .editorconfig
 .mcp.json

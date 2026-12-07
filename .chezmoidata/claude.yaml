@@ -51,6 +51,8 @@ claude_permissions:
     - "Read(./**/.env*)"
     - "Read(./secrets/**)"
     - "Read(~/.aws/credentials)"
+    - "Read(~/.scratch/**)"
+    - "Edit(~/.scratch/**)"
     - "Read(~/.kube/config)"
     - "Read(~/.ssh/**)"
 
