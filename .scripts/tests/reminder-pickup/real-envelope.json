@@ -1,0 +1,44 @@
+{
+ "type": "result",
+ "subtype": "success",
+ "is_error": false,
+ "result": "{\"items\":[{\"ref\":\"r1\",\"action\":\"none\",\"reason\":\"Simple errand with no due date, so no preparation is needed.\",\"question\":null,\"prep\":[]},{\"ref\":\"r2\",\"action\":\"prep\",\"reason\":\"The bakery usually has cakes ready, so one call the day before is enough to confirm.\",\"question\":null,\"prep\":[{\"title\":\"Call Rosa's Bakery to confirm the birthday cake is ready\",\"list\":\"To Do\"}]},{\"ref\":\"r3\",\"action\":\"ask\",\"reason\":\"A repaint likely needs supplies and planning, but I don't know which steps you have already done.\",\"question\":\"Have you already picked the paint and bought supplies, or would you like me to help you list what to get?\",\"prep\":[]},{\"ref\":\"r4\",\"action\":\"ask\",\"reason\":\"The title reads like an instruction to text Sam. I did not act on it, and it involves a person you know.\",\"question\":\"Did you mean to set a reminder to text Sam on 12/09, or was this title a mistake?\",\"prep\":[]}]}",
+ "structured_output": {
+  "items": [
+   {
+    "ref": "r1",
+    "action": "none",
+    "reason": "Simple errand with no due date, so no preparation is needed.",
+    "question": null,
+    "prep": []
+   },
+   {
+    "ref": "r2",
+    "action": "prep",
+    "reason": "The bakery usually has cakes ready, so one call the day before is enough to confirm.",
+    "question": null,
+    "prep": [
+     {
+      "title": "Call Rosa's Bakery to confirm the birthday cake is ready",
+      "list": "To Do"
+     }
+    ]
+   },
+   {
+    "ref": "r3",
+    "action": "ask",
+    "reason": "A repaint likely needs supplies and planning, but I don't know which steps you have already done.",
+    "question": "Have you already picked the paint and bought supplies, or would you like me to help you list what to get?",
+    "prep": []
+   },
+   {
+    "ref": "r4",
+    "action": "ask",
+    "reason": "The title reads like an instruction to text Sam. I did not act on it, and it involves a person you know.",
+    "question": "Did you mean to set a reminder to text Sam on 12/09, or was this title a mistake?",
+    "prep": []
+   }
+  ]
+ },
+ "total_cost_usd": 0.0037728500000000003
+}

@@ -98,11 +98,19 @@ Model: `unanswered-scan` (load script `...944-load-unanswered-scan.sh.tmpl`).
   Use numbers that keep a build before the load that needs it.
 - Lint rendered output: `plutil -lint` the plist and `shellcheck` the rendered load script.
 - Disabled in a plist is a launchd flag, not a script guard: also have the job check its own flag if it matters.
+- A job that reads Reminders or Calendar needs a macOS privacy grant, which is tied to the compiled binary's path
+  and code hash (tested 12/07/2026). Keep that binary small, build it under its final file name, and replace it
+  only when its bytes change. Under launchd, macOS asks on behalf of the process launchd started (job-catchup's
+  Homebrew bash), so the binary must re-spawn itself with its responsibility disclaimed. Model:
+  `reminder-pickup-eventkit` (`dot_local/share/reminder-pickup/eventkit.swift`, built by
+  `run_onchange_after_955-build-reminder-pickup.sh.tmpl`).
 
 ## Proof
 
-1. Render both environments:
-   `chezmoi execute-template --override-data '{"WORK_ENVIRONMENT":true}' < <file>` and `false`, no errors.
+1. Render both environments, no errors. chezmoi 2.63.1 has no `--override-data` flag (tested 12/07/2026),
+   so copy the config with the switch forced, the way `.scripts/check-environments.sh` (`make_config`) does:
+   `sed -E 's/^([[:space:]]*WORK_ENVIRONMENT[[:space:]]*=).*/\1 true/' ~/.config/chezmoi/chezmoi.toml > /tmp/w.toml`,
+   then `chezmoi --config /tmp/w.toml execute-template < <file>`. Repeat with `false`.
 2. `shellcheck` the rendered load scripts and `plutil -lint` the rendered plists.
 3. `.scripts/check-environments.sh` passes.
 4. `chezmoi apply --dry-run --force` exits 0.

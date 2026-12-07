@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+{{- if and (eq .chezmoi.os "darwin") (ne .WORK_ENVIRONMENT true) }}
+# Compiles reminder-pickup-eventkit (home machines only). Reruns only when the Swift source changes.
+# macOS ties the Reminders grant to the binary's path and code hash (tested 12/07/2026):
+#   - same source, same compiler: byte-identical output, so the binary is left alone and the grant stays
+#   - changed source: new code hash, so macOS asks once more the next time the job runs
+# The ad-hoc signature takes its identifier from the output file name, so build under the final name.
+# eventkit.swift hash: {{ include "dot_local/share/reminder-pickup/eventkit.swift" | sha256sum }}
+set -euo pipefail
+
+src="{{ .chezmoi.homeDir }}/.local/share/reminder-pickup/eventkit.swift"
+out="{{ .chezmoi.homeDir }}/.local/bin/reminder-pickup-eventkit"
+
+if ! command -v swiftc > /dev/null 2>&1; then
+  echo "WARNING: swiftc not found (install the Xcode command line tools); reminder-pickup-eventkit not built" >&2
+  exit 0
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir -p "$(dirname "$out")"
+swiftc -O -o "$tmp/reminder-pickup-eventkit" "$src"
+if cmp -s "$tmp/reminder-pickup-eventkit" "$out"; then
+  echo "reminder-pickup-eventkit unchanged; its Reminders access stays"
+else
+  mv -f "$tmp/reminder-pickup-eventkit" "$out"
+  echo "reminder-pickup-eventkit built: run 'launchctl kickstart gui/$(id -u)/com.user.reminder-pickup' and allow Reminders access"
+fi
+{{- end }}

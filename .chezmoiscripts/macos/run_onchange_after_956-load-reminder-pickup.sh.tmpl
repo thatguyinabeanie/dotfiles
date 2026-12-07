@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+{{- if and (eq .chezmoi.os "darwin") (ne .WORK_ENVIRONMENT true) }}
+# Load the reminder-pickup LaunchAgent (home machines only). Reruns when the plist changes.
+# Runs after the root 955-build-reminder-pickup script (macos/... sorts after it).
+# plist hash: {{ include "Library/LaunchAgents/com.user.reminder-pickup.plist.tmpl" | sha256sum }}
+set -euo pipefail
+
+plist="{{ .chezmoi.homeDir }}/Library/LaunchAgents/com.user.reminder-pickup.plist"
+helper="{{ .chezmoi.homeDir }}/.local/bin/reminder-pickup-eventkit"
+domain="gui/$(id -u)"
+
+launchctl bootout "$domain/com.user.reminder-pickup" 2>/dev/null || true
+
+if [ ! -x "$helper" ]; then
+  echo "WARNING: $helper is missing; not loading reminder-pickup. Fix the build, then re-run apply." >&2
+  exit 0
+fi
+mkdir -p "{{ .chezmoi.homeDir }}/.local/log" "{{ .chezmoi.homeDir }}/.local/state/assistant"
+launchctl bootstrap "$domain" "$plist"
+echo "⏰ reminder-pickup scheduled (daily at 06:00 via job-catchup)"
+{{- end }}

@@ -60,6 +60,15 @@ Library/LaunchAgents/com.user.reminders-tick.plist
 Library/LaunchAgents/com.user.brain-secret-scan.plist
 {{- end }}
 
+# reminder-pickup runs only on home machines (it reads and adds personal Apple Reminders)
+{{- if eq .WORK_ENVIRONMENT true }}
+.local/bin/reminder-pickup
+.local/share/reminder-pickup
+Library/LaunchAgents/com.user.reminder-pickup.plist
+.chezmoiscripts/955-build-reminder-pickup.sh
+.chezmoiscripts/macos/956-load-reminder-pickup.sh
+{{- end }}
+
 # work dash (gh-dash config and the `dash` tmuxinator project) runs only on work machines
 {{- if ne .WORK_ENVIRONMENT true }}
 .config/gh-dash

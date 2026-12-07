@@ -1,3 +1,4 @@
+.chezmoiscripts/macos/953-load-brain-secret-scan.sh
 .claude/skills/jira-epic-breakdown
 .claude/skills/jira-tickets
 .config/assistant/skills/jira-epic-breakdown/SKILL.md
@@ -19,5 +20,6 @@
 .local/share/reminders/lib.sh
 .local/share/work-brain
 Library/LaunchAgents/com.user.brain-backup.plist
+Library/LaunchAgents/com.user.brain-secret-scan.plist
 Library/LaunchAgents/com.user.reminders-tick.plist
 source/civisrc

@@ -2,6 +2,8 @@
 .chezmoiscripts/100-generate-shell-init-cache.sh
 .chezmoiscripts/947-install-brain-gate-hook.sh
 .chezmoiscripts/948-build-brain-auto.sh
+.chezmoiscripts/954-install-push-log-hook.sh
+.chezmoiscripts/955-build-reminder-pickup.sh
 .chezmoiscripts/990-dots-status.sh
 .chezmoiscripts/999-check-onepassword-token.sh
 .chezmoiscripts/before-00-machine-setup.sh
@@ -20,7 +22,9 @@
 .chezmoiscripts/macos/946-load-job-catchup.sh
 .chezmoiscripts/macos/949-load-collect-agent-sessions.sh
 .chezmoiscripts/macos/950-load-collect-habits.sh
+.chezmoiscripts/macos/951-retire-collect-git-activity.sh
 .chezmoiscripts/macos/952-load-brain-distill.sh
+.chezmoiscripts/macos/956-load-reminder-pickup.sh
 .chezmoiscripts/mise/before-20-install-mise.sh
 .chezmoiscripts/rust/before-30-install-rustup.sh
 .claude/CLAUDE.md
@@ -982,6 +986,7 @@
 .local/bin/job-catchup
 .local/bin/morning-brief
 .local/bin/note-capture
+.local/bin/reminder-pickup
 .local/bin/self-reflect
 .local/bin/tv-sesh-tree
 .local/bin/unanswered-scan
@@ -994,6 +999,7 @@
 .local/share/brain-auto/src/cli.ts
 .local/share/brain-auto/src/collectors/agent-sessions.ts
 .local/share/brain-auto/src/collectors/git-activity.ts
+.local/share/brain-auto/src/collectors/git-push.ts
 .local/share/brain-auto/src/collectors/habits.ts
 .local/share/brain-auto/src/collectors/index.ts
 .local/share/brain-auto/src/collectors/shared.ts
@@ -1017,6 +1023,7 @@
 .local/share/brain-auto/tests/distill-apply.test.ts
 .local/share/brain-auto/tests/distill-prep.test.ts
 .local/share/brain-auto/tests/distill-schema.test.ts
+.local/share/brain-auto/tests/git-push.test.ts
 .local/share/brain-auto/tests/prune.test.ts
 .local/share/brain-auto/tests/redact.test.ts
 .local/share/brain-auto/tsconfig.json
@@ -1048,6 +1055,7 @@
 .local/share/herdr/vim-herdr-navigation/tests/nvim.lua
 .local/share/herdr/vim-herdr-navigation/tests/test.sh
 .local/share/herdr/vim-herdr-navigation/tests/vim.vim
+.local/share/reminder-pickup/eventkit.swift
 .pi/agent/AGENTS.md
 .rustup/settings.toml
 .ssh/config
@@ -1065,6 +1073,7 @@ Library/LaunchAgents/com.user.goal-checkup.plist
 Library/LaunchAgents/com.user.job-catchup.plist
 Library/LaunchAgents/com.user.mise-upgrade.plist
 Library/LaunchAgents/com.user.morning-brief.plist
+Library/LaunchAgents/com.user.reminder-pickup.plist
 Library/LaunchAgents/com.user.self-reflect.daily.plist
 Library/LaunchAgents/com.user.self-reflect.monthly.plist
 Library/LaunchAgents/com.user.self-reflect.weekly.plist
