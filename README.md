@@ -65,6 +65,34 @@ Before every push, a pre-push hook (`.scripts/hooks/pre-push-denylist.sh`) block
 names, because this repo is public. The patterns are one regex per line in the local, uncommitted
 file `~/.config/assistant/push-denylist.txt`. If that file is missing, the hook warns and passes.
 
+## Agent tooling
+
+A few switches and checks exist for the AI agents that work in this repo.
+
+`autonomy on|off|status` (`dot_local/bin/executable_autonomy`) controls a flag file at
+`~/.local/state/assistant/autonomy-off`. `off` creates the file, so every step becomes ask-first and
+the normal green, yellow, and red tiers all count as red. `on` removes the file and the normal tiers
+apply again. `status` prints the current state. Agents check the flag before acting.
+
+`brain-backup claude-pause on|off|status` (`dot_local/bin/executable_brain-backup`) controls a flag
+file at `~/.local/state/assistant/claude-paused`. While the file exists, the harvest (the only step
+that calls Claude) is skipped and logged. The git backups still run under their usual guards. Unlike
+`vacation`, it pauses no git backup.
+
+`.scripts/check-environments.sh` renders the repo once as a work machine and once as a home machine.
+It compares each render's target list with the expected lists in `.scripts/expected-targets/`; a
+difference only warns. It then scans the home render, the sources of its symlinks, and its target
+paths for the denylist patterns. Any hit exits 1, and a check that cannot run exits 2, which also
+fails the push. The work render is not scanned, because it may hold work references. It is read-only
+on the real machine and runs as a pre-push step.
+
+The pre-push step in `.lefthook.yml` runs `.scripts/hooks/pre-push-denylist.sh`, which blocks a push
+whose new commits add text matching a private denylist. It reads a local-only pattern file, one
+extended regex per line, with blank lines and `#` comments ignored. The file lives outside the repo,
+and the script holds no names. It scans added lines, new file paths, and commit messages. On a hit it
+prints the location and the pattern, never the matched text. If the file is missing, it warns and
+lets the push through.
+
 ## Where things are
 
 | Path                   | What it holds                                       |
