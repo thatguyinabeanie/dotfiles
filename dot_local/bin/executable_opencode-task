@@ -6,6 +6,7 @@
 #   opencode-task run   <name> <prompt-file> [--model opencode/<x>-free] [--ref FILE]...
 #   opencode-task check <name>                       apply the patch to a fresh clone, run cheap checks
 #   opencode-task land  <name> "<commit subject>"    apply to the dotfiles source and commit (no push)
+#   opencode-task wait  <name>                       block until a run finishes (it runs in a tmux window)
 #   opencode-task list                               saved tasks with patch sizes
 #
 # Output lives in ${XDG_STATE_HOME:-$HOME/.local/state}/opencode-task/<name>/ (patch, log). Clones use
@@ -48,7 +49,21 @@ cmd_run() {
     *) die "only opencode/*-free models are allowed, got: $model" ;;
   esac
 
-  local oc tmp out
+  # Visible by default: run in its own named window of the orchestrator tmux session. The inner copy
+  # sets the pane title status and writes $STATE/<name>/DONE (its exit code) when finished.
+  if [ -z "${OPENCODE_TASK_INNER:-}" ]; then
+    command -v tmux >/dev/null 2>&1 || die "tmux is required: runs are never headless"
+    tmux has-session -t orchestrator 2>/dev/null || die "no tmux session named orchestrator: start it first, runs are never headless"
+    mkdir -p "$STATE/$name"; rm -f "$STATE/$name/DONE"
+    local extra=""
+    [ $# -gt 0 ] && extra="$(printf '%q ' "$@")"
+    tmux new-window -d -t orchestrator: -n "oc-$name" \
+      "OPENCODE_TASK_INNER=1 bash $(printf '%q' "$0") run $(printf '%q' "$name") $(printf '%q' "$prompt_file") $extra"
+    echo "started: tmux window orchestrator:oc-$name (opencode-task wait $name)"
+    return 0
+  fi
+
+  local oc out
   oc="$(find_opencode)"
   tmp="$(mktemp -d)"
   out="$STATE/$name"
@@ -73,6 +88,7 @@ EOF
   prompt="$(cat "$prompt_file")"
   [ "${#refs[@]}" -gt 0 ] && prompt="$prompt Reference files are in .refs/ (read only: never edit them)."
 
+  if [ -n "${OPENCODE_TASK_INNER:-}" ]; then tmux select-pane -T "oc-$name · 🏃 working: $model" 2>/dev/null || true; fi
   (
     cd "$tmp/repo"
     env XDG_CONFIG_HOME="$tmp/xdg/config" XDG_DATA_HOME="$tmp/xdg/data" \
@@ -84,6 +100,19 @@ EOF
   )
   echo "run $name: model $model, patch $(wc -l <"$out/patch.diff" | tr -d ' ') lines"
   cat "$out/patch.stat"
+  echo 0 >"$out/DONE"
+  if [ -n "${OPENCODE_TASK_INNER:-}" ]; then
+    tmux select-pane -T "oc-$name · ✅ done" 2>/dev/null || true
+    sleep 20 # leave the window up briefly so the result can be glanced at
+  fi
+}
+
+cmd_wait() {
+  local name="${1:-}" i=0
+  [ -n "$name" ] || die "usage: wait <name>"
+  while [ ! -f "$STATE/$name/DONE" ] && [ "$i" -lt 180 ]; do sleep 5; i=$((i + 1)); done
+  [ -f "$STATE/$name/DONE" ] || die "timed out waiting for $name"
+  [ -s "$STATE/$name/patch.stat" ] && cat "$STATE/$name/patch.stat" || echo "no changes were made"
 }
 
 cmd_check() {
@@ -91,7 +120,7 @@ cmd_check() {
   [ -n "$name" ] || die "usage: check <name>"
   local patch="$STATE/$name/patch.diff"
   [ -s "$patch" ] || die "no patch for $name"
-  local tmp rc=0 f
+  local rc=0 f
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
   git clone -q "$REPO_URL" "$tmp/repo"
@@ -147,6 +176,7 @@ case "${1:-}" in
   run) shift; cmd_run "$@" ;;
   check) shift; cmd_check "$@" ;;
   land) shift; cmd_land "$@" ;;
+  wait) shift; cmd_wait "$@" ;;
   list) cmd_list ;;
-  *) sed -n 2,13p "$0"; exit 2 ;;
+  *) sed -n 2,14p "$0"; exit 2 ;;
 esac

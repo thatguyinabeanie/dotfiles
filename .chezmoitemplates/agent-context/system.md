@@ -10,6 +10,9 @@
 - Throwaway working files (logs, backups, temp output, scripts) go in the session scratchpad or the OS
   temp directory (`$TMPDIR`), never directly in the home directory. `~/.scratch` is retired: never read
   from it or write to it, on any machine.
+- Run agent sessions and long tasks (claude, opencode, builds) in a named tmux window inside the right
+  tmux session (workers go in the `orchestrator` session), never as hidden background processes.
+  Short read-only commands can run inline.
 - Repo work, and files a skill or plugin writes to its own location, stay inside the repo under
   `~/source/`.
 
