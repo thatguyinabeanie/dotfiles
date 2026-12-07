@@ -90,6 +90,19 @@ Applies to the session named `orchestrator` and its workers. Full policy: `~/.lo
 - 🔴 Always ask, one batched question: anything outward, permanent deletes, failed-audit public pushes, Fable spend, account changes, work-vs-personal boundaries, affecting others.
 - If unsure, treat the step as one tier up. First check the kill switch: if `~/.local/state/assistant/autonomy-off` exists, ask first for everything.
 
+# Which agent for what
+
+Capabilities differ, so route work by what each agent can reach.
+
+- Only Claude has MCP access. It alone can read the connected services (issue tracker, wiki, chat,
+  mail, calendar, drive, monitoring). Every other agent, including opencode, has no connectors. When
+  another agent needs something from those services, paste the text it needs into its prompt as an
+  excerpt. Never ask it to look the thing up.
+- opencode with a free model (`opencode/*-free`, run through `opencode-task`) fits small,
+  well-specified edits to public repositories. It never gets private or work material.
+- Run any agent in a named tmux window, never as a hidden background process. Review what another
+  agent produced before anything is pushed or posted.
+
 # pstack Precedence
 
 When pstack (poteto-mode, its playbooks, `worker.md`) conflicts with my rules, mine win. This covers its Autonomy section ("Just do it", "Never Block on the Human"), its reply style (prose, no headers), and `worker.md` ("never ask a question", "never a draft PR", its PR body format).
