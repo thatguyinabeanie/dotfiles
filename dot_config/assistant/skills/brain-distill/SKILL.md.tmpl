@@ -14,7 +14,7 @@ Design: `~/.local/share/brain/03-areas/assistant/Two-Stage Brain Automation Plan
 {{ if eq .WORK_ENVIRONMENT true -}}
 - **Default on this work Mac:** the work brain (`WORK_BRAIN_DIR` in `~/.config/assistant/brains.conf`).
   Collectors write there, so `brain-auto distill` with no argument is right.
-- Run `brain-auto distill personal` only when the user asks for the personal brain.
+- Never run `brain-auto distill personal` here: this Mac has no personal brain.
 {{- else -}}
 - **Default on this home Mac:** the personal brain (`~/.local/share/brain`). `brain-auto distill` with
   no argument is right.

@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VAULT="${BRAIN_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/brain}"
+# Work Macs have only the work brain (WORK_BRAIN_DIR in brains.conf); home Macs have no brains.conf.
+WORK_BRAIN_DIR=""
+# shellcheck disable=SC1091  # installed by chezmoi
+[ -f "$HOME/.local/lib/brains-conf.sh" ] && . "$HOME/.local/lib/brains-conf.sh" && brains_conf_load
+VAULT="${WORK_BRAIN_DIR:-${BRAIN_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/brain}}"
 INBOX_DIR="${VAULT}/00-inbox"
 
 mkdir -p "${INBOX_DIR}"

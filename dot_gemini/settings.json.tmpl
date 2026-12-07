@@ -1,8 +1,7 @@
 {
   "context": {
     "includeDirectories": [
-      "~/.local/share/brain"{{- if eq .WORK_ENVIRONMENT true }},
-      "~/.local/share/work-brain"{{- end }}
+      "~/.local/share/{{ if eq .WORK_ENVIRONMENT true }}work-brain{{ else }}brain{{ end }}"
     ]
   }
 }

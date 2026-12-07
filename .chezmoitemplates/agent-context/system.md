@@ -3,10 +3,16 @@
 - Never create files or folders directly in my home directory (`~`), even when a skill or tool
   defaults to the current directory. (`~` holds sensitive files such as `~/mise.toml`, `~/.ssh/`,
   `~/.aws/`, and `~/.kube/`.)
+{{- if eq .WORK_ENVIRONMENT true }}
+- Knowledge and standalone markdown (notes, reports, research, designs, drafts) goes into the work
+  brain, filed in an organized way. This Mac has no personal brain: never clone or recreate it.
+  Follow the work brain's own conventions and the `brain-dump` skill's routing rules.
+{{- else }}
 - Knowledge and standalone markdown (notes, reports, research, designs, drafts) goes into the
   brains, filed in an organized way: work content to the work brain on work machines, personal
   content to the personal vault (`~/.local/share/brain`). Never put work content in the personal
   vault. Follow the target brain's own conventions and the `brain-dump` skill's routing rules.
+{{- end }}
 - Throwaway working files (logs, backups, temp output, scripts) go in the session scratchpad or the OS
   temp directory (`$TMPDIR`), never directly in the home directory. `~/.scratch` is retired: never read
   from it or write to it, on any machine.
@@ -46,10 +52,17 @@
 
 ## Brains and Context Promotion
 
+{{ if eq .WORK_ENVIRONMENT true -}}
+
+- Every agent on this machine keeps the work brain (directory set in
+  `~/.config/assistant/brains.conf`) up to date as it works. It is the only brain on this Mac. Use
+  the `brain-dump` skill for routing rules and for an explicit save pass.
+{{- else -}}
 - Every agent on this machine keeps the brains it can reach up to date as it works: personal brain
   `~/.local/share/brain`, plus the personal work brain (directory set in
   `~/.config/assistant/brains.conf`) on work machines. Use the `brain-dump` skill for routing rules
   and for an explicit save pass.
+{{- end }}
 - **Brain vs. Context File:** When a decision is a standing invariant that a fresh agent would
   plausibly violate by default (and holds no secrets or private details), propose adding a short
   rule to the chezmoi context templates (`.chezmoitemplates/agent-context/`) rather than leaving it
@@ -58,11 +71,17 @@
 ## Brains live in their remotes
 
 Decided on December 5, 2026. A brain's remote repository is the real brain, and the local clone is a working
-copy. This replaces the old rule, which said never to run git in `~/.local/share/brain`.
+copy.
+{{- if eq .WORK_ENVIRONMENT true }}
+
+- This work Mac has only the work brain. The personal brain does not belong here: never clone,
+  recreate, commit or push it. `chezmoi apply` moves a leftover clone to the Trash.
+{{- else }} This replaces the old rule, which said never to run git in `~/.local/share/brain`.
 
 - Only the home Mac pushes to the personal brain (`~/.local/share/brain`, remote
   `thatguyinabeanie/obsidian-vault`, private, branch `main`). Only a work Mac pushes to the work
   brain. Never push a brain from the other kind of machine.
+{{- end }}
 - Commit and push brain changes soon after you write them. Batch them into logically grouped
   commits with clear messages, and stage explicit paths.
 - Run `git pull --rebase` before every push. Never force push. Never use `--no-verify`: the

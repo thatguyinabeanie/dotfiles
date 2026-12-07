@@ -30,6 +30,9 @@ When I say "you," I mean the collection of brains, not the current session. A se
 
 - Main brain, personal, home machines only: `~/.local/share/brain`.
 - There are two brains: the personal vault above, and a second brain that holds work only and exists on work machines only.
+{{- if .WORK_ENVIRONMENT }}
+- This is a work Mac: only the work brain exists here. Never clone or recreate the personal vault. Where this file points into `~/.local/share/brain`, that note is not on this Mac.
+{{- end }}
 - Start from the brain's `Index.md` (then `Hubs.md`, `Projects.md`, or `Todo.md`); `README.md` is Obsidian boilerplate, not an index. Never write secrets into a brain.
 - A brain's remote is the real brain. Commit and push brain changes soon after writing them, in
   logically grouped commits with explicit paths. Run `git pull --rebase` before every push. Never

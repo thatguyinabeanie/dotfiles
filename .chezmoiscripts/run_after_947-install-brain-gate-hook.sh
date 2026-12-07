@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Install the vault hooks (every machine): pre-commit runs brain-gate and then brain-secret-scan on the
-# staged changes; pre-push runs brain-secret-scan on the commits being pushed. Runs on every apply (not
+# staged changes; pre-push refuses on a work Mac (only the home Mac pushes the personal vault), then
+# runs brain-secret-scan on the commits being pushed. Runs on every apply (not
 # run_onchange), so it also installs after a late or repeated vault clone. It is idempotent and quiet.
 # .git/hooks does not sync between machines, so chezmoi installs small shims into it. The shims call
 # ~/.local/bin/brain-gate and ~/.local/bin/brain-secret-scan, so updating either never needs a reinstall.
@@ -16,7 +17,7 @@ VAULT="${BRAIN_GATE_DIR:-$HOME/.local/share/brain}"
 SRC=".chezmoiscripts/run_after_947-install-brain-gate-hook.sh"
 # v2 adds the secret scan. The "# brain-gate-hook" prefix is how a v1 hook is recognised as ours.
 MARKER="# brain-gate-hook v2 (managed by chezmoi: $SRC)"
-PUSH_MARKER="# brain-secret-scan-hook v1 (managed by chezmoi: $SRC)"
+PUSH_MARKER="# brain-secret-scan-hook v2 (managed by chezmoi: $SRC)"
 
 if [ ! -d "$VAULT/.git" ]; then
   echo "brain hooks: skipped, $VAULT is not a git repo (not cloned yet, or a gitfile)"
@@ -62,7 +63,12 @@ EOF
 PUSH_WANT=$(cat << EOF
 #!/bin/sh
 $PUSH_MARKER
-# Secret scan of the commits being pushed (stdin: one ref line each). The backstop for a commit made
+# 1. Only the home Mac pushes the personal vault. The flag is the one chezmoi stores at init.
+if [ "\$(/usr/bin/defaults read com.chezmoi.config work_environment 2> /dev/null)" = "true" ]; then
+  echo "brain pre-push: refused. This is a work Mac, and only the home Mac pushes the personal brain." >&2
+  exit 1
+fi
+# 2. Secret scan of the commits being pushed (stdin: one ref line each). The backstop for a commit made
 # with --no-verify. Fails closed: any non-zero exit refuses the push.
 scan="\${BRAIN_SECRET_SCAN_BIN:-\$HOME/.local/bin/brain-secret-scan}"
 if [ ! -x "\$scan" ]; then

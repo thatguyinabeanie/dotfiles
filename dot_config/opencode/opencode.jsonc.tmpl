@@ -8,8 +8,7 @@
   "theme": "{{ $opencode.theme }}",
   
   "instructions": [
-    "{{ .chezmoi.homeDir }}/.local/share/brain/Index.md"{{- if eq .WORK_ENVIRONMENT true }},
-    "{{ .chezmoi.homeDir }}/.local/share/work-brain/Index.md"{{- end }}
+    "{{ .chezmoi.homeDir }}/.local/share/{{ if eq .WORK_ENVIRONMENT true }}work-brain{{ else }}brain{{ end }}/Index.md"
   ],
 
   "keybinds": {
@@ -26,8 +25,7 @@
 
   "permission": {
     "external_directory": {
-      "~/.local/share/brain/**": "allow"{{- if eq .WORK_ENVIRONMENT true }},
-      "~/.local/share/work-brain/**": "allow"{{- end }}
+      "~/.local/share/{{ if eq .WORK_ENVIRONMENT true }}work-brain{{ else }}brain{{ end }}/**": "allow"
     }
   }
 }

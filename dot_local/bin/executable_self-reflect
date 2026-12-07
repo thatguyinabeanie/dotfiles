@@ -59,6 +59,9 @@ notify() {
   osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "Self-reflection"' -e 'end run' -- "$1" || true
 }
 
+# Work Macs do not keep the personal brain. Stop here so nothing recreates its folder.
+[ -d "$VAULT" ] || { log "skip: no brain at ${VAULT}"; exit 0; }
+
 # ls is aliased to eza interactively and jq to jaq; scripts need explicit tools.
 JQ=$(command -v jq || command -v jaq || true)
 [ -n "$JQ" ] || { log "ERROR: neither jq nor jaq found on PATH"; exit 1; }

@@ -12,14 +12,13 @@ this skill is the explicit "do it now" pass.
 | Brain | Path | Holds |
 |---|---|---|
 | Personal work | directory set in `~/.config/assistant/brains.conf` (`WORK_BRAIN_DIR`) | Private work thinking: projects, people (work facts only), me (goals, meetings, history), machine setup, daily summaries |
-| Personal | `~/.local/share/brain` | Personal life, personal projects, Todo, assistant setup (`03-areas/assistant/`), anything not about work |
 | Shared work | the shared work knowledge repo (`SHARED_BRAIN_DIR` in `~/.config/assistant/brains.conf`) | Work system knowledge written for teammates. Not cloned here yet: list items for it in the report instead of writing |
 
 Routing rules, in order:
 
 1. Work system knowledge useful to teammates (how a system works, glossary) → shared work brain.
 2. Anything else about the user's work → personal work brain.
-3. Everything else → personal brain.
+3. Personal items → write nothing. This Mac has no personal brain, so list them in the report for the home Mac.
 4. Not sure → personal work brain's `daily/` note for today, tagged `#triage`.
 {{- else -}}
 ## Brains and what goes where

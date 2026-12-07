@@ -45,9 +45,15 @@
 {{- with index $permissions "additionalDirectories" -}}
 {{-   $addDirs = . -}}
 {{- end -}}
-{{- $brains := list (joinPath $.chezmoi.homeDir ".local/share/brain") -}}
+{{- $personal := joinPath $.chezmoi.homeDir ".local/share/brain" -}}
+{{- $brains := list $personal -}}
 {{- if eq $.WORK_ENVIRONMENT true -}}
-{{-   $brains = append $brains (joinPath $.chezmoi.homeDir ".local/share/work-brain") -}}
+{{-   $brains = list (joinPath $.chezmoi.homeDir ".local/share/work-brain") -}}
+{{-   $kept := list -}}
+{{-   range $d := $addDirs -}}
+{{-     if ne $d $personal -}}{{- $kept = append $kept $d -}}{{- end -}}
+{{-   end -}}
+{{-   $addDirs = $kept -}}
 {{- end -}}
 {{- range $b := $brains -}}
 {{-   if not (has $b $addDirs) -}}

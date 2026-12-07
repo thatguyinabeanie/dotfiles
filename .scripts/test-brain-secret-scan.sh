@@ -54,6 +54,26 @@ printf '#!/bin/sh\n# brain-gate-hook v1 (managed by chezmoi: x)\nexit 0\n' > "$T
 BRAIN_GATE_DIR="$T/foreign" bash "$SRC/.chezmoiscripts/run_after_947-install-brain-gate-hook.sh" > /dev/null 2>&1
 grep -q "brain-gate-hook v2" "$T/foreign/.git/hooks/pre-commit"; check "installer upgrades its own v1 pre-commit" 0 $?
 
+# --- work-Mac push guard -------------------------------------------------------------------------------
+# The hook reads /usr/bin/defaults by absolute path (no env override to bypass it), so each case rewrites
+# that path in a copy of the installed hook to a fake that answers "true" (work) or "false" (home).
+cp .git/hooks/pre-push "$T/pre-push.real"
+for v in true false; do printf '#!/bin/sh\necho %s\n' "$v" > "$T/defaults-$v"; chmod 755 "$T/defaults-$v"; done
+use_defaults() { sed "s#/usr/bin/defaults#$T/defaults-$1#" "$T/pre-push.real" > .git/hooks/pre-push; }
+"${G[@]}" init -q --bare "$T/guard.git"
+"${G[@]}" commit -q --allow-empty --no-verify -m guard
+use_defaults true
+"${G[@]}" push -q "$T/guard.git" main > "$T/guard.out" 2>&1; check "guard: work Mac push is refused" 1 "$(nz $?)"
+grep -q "only the home Mac pushes the personal brain" "$T/guard.out"; check "guard: refusal says why" 0 $?
+[ -z "$(git ls-remote "$T/guard.git")" ]; check "guard: nothing reached the remote" 0 $?
+use_defaults false
+"${G[@]}" push -q "$T/guard.git" main > /dev/null 2>&1; check "guard: home Mac push is allowed" 0 $?
+cp "$T/pre-push.real" .git/hooks/pre-push
+git reset -q --soft HEAD~1 2> /dev/null || git update-ref -d HEAD
+printf '#!/bin/sh\n# brain-secret-scan-hook v1 (managed by chezmoi: x)\nexit 0\n' > "$T/foreign/.git/hooks/pre-push"
+BRAIN_GATE_DIR="$T/foreign" bash "$SRC/.chezmoiscripts/run_after_947-install-brain-gate-hook.sh" > /dev/null 2>&1
+grep -q "brain-secret-scan-hook v2" "$T/foreign/.git/hooks/pre-push"; check "installer upgrades its own v1 pre-push" 0 $?
+
 # --- pre-commit ---------------------------------------------------------------------------------------
 echo "a clean note" > clean.md
 git add clean.md

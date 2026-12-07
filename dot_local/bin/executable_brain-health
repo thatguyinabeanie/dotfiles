@@ -86,6 +86,19 @@ OBSIDIAN = f"{HOME}/.local/share/brain"
 CONF = brains_conf.load()
 WORK = CONF["WORK_BRAIN_DIR"]
 SHARED = CONF["SHARED_BRAIN_DIR"]
+def is_work_machine():
+    w = os.environ.get("WORK_ENVIRONMENT")
+    if not w:
+        try:
+            w = subprocess.run(["/usr/bin/defaults", "read", "com.chezmoi.config", "work_environment"],
+                               capture_output=True, text=True, timeout=10).stdout.strip()
+        except OSError:
+            w = ""
+    return w in ("true", "1")
+
+
+# Work Macs do not keep the personal brain, so none of its checks run there.
+IS_WORK = is_work_machine()
 # A brain with no configured directory is left out entirely (no hard-coded fallback path).
 BRAINS = [
     # log_tag: how brain-backup names this repo in its log (git[work], git[vault]).
@@ -94,7 +107,7 @@ BRAINS = [
     # The shared clone is read-only and uses Docusaurus frontmatter, not the brain schema.
     dict(name="shared", path=SHARED, log_tag=None, shared=True, schema=False),
 ]
-BRAINS = [b for b in BRAINS if b["path"]]
+BRAINS = [b for b in BRAINS if b["path"] and not (IS_WORK and b["name"] == "obsidian")]
 LINK_LINT = f"{WORK}/.tools/link_lint.py" if WORK else ""
 BRAIN_INDEX = f"{HOME}/.local/bin/brain-index"
 # which brain-index name each brain uses (the shared clone is read-only for us and has no generated Index.md)
@@ -421,6 +434,8 @@ def index_rows(brains):
 
 def work_card_rows():
     """Rules for work/ cards in the vault, working tree only. Never prints detail terms (counts only)."""
+    if IS_WORK:
+        return [row(NA, ["work/", "no personal brain on work Macs", ""], dict(applies=False))]
     work = f"{OBSIDIAN}/work"
     if brain_cards is None:
         return [row(WARN, ["rules", "brain_cards.py not installed in ~/.local/lib", ""], dict(error="brain_cards missing"))]
@@ -466,7 +481,7 @@ def collect():
     pushes = last_pushes(events)
 
     # git calls run in parallel (subprocess releases the GIL)
-    with cf.ThreadPoolExecutor(max_workers=len(BRAINS)) as ex:
+    with cf.ThreadPoolExecutor(max_workers=max(1, len(BRAINS))) as ex:
         gits = list(ex.map(safe_git_facts, BRAINS))
 
     brain_rows, link_rows, schema_rows, fresh_rows = [], [], [], []
@@ -669,11 +684,14 @@ def collect():
     # Todo
     trows = []
     try:
-        txt = open(TODO, encoding="utf-8").read()
+        txt = "" if IS_WORK else open(TODO, encoding="utf-8").read()
         parts = re.split(r"(?m)^## ", txt)
         want = [("What matters first", T["matters_warn"], T["matters_fail"]),
                 ("Waiting on you", T["pile_warn"], T["pile_fail"]),
                 ("Proposed reminders", T["pile_warn"], T["pile_fail"])]
+        if IS_WORK:
+            want = []
+            trows.append(row(NA, ["Todo.md", "no personal brain on work Macs", ""], dict(applies=False)))
         for key, w, f in want:
             body = next((p for p in parts if p.split("\n", 1)[0].find(key) >= 0), None)
             if body is None:
@@ -767,6 +785,8 @@ def level_facts(secs):
 
 def todo_top(n=2):
     """First n open items of the Todo 'What matters first' section, cleaned to one short line."""
+    if IS_WORK:
+        return []
     try:
         parts = re.split(r"(?m)^## ", open(TODO, encoding="utf-8").read())
         body = next(p for p in parts if "What matters first" in p.split("\n", 1)[0])

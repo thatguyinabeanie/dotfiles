@@ -2,6 +2,11 @@
 
 # Ops playbooks
 
+{{ if eq .WORK_ENVIRONMENT true -}}
+This work Mac has no personal brain. The source runbooks under `~/.local/share/brain` are not here: follow the
+playbook text and never create that folder.
+
+{{ end -}}
 These are the user's own ops playbooks, converted from the Obsidian runbooks into pstack playbook
 shape (heading, ownership sentence, numbered steps, Reply line). They are used alongside pstack.
 pstack has no custom-playbook folder, so poteto-mode must be told to read this file when a task

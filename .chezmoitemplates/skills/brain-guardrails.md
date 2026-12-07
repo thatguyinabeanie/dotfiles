@@ -8,7 +8,7 @@
   pushed, it must be rotated first. Runbook: `03-areas/assistant/runbooks/Secret Scanning.md`.
 - **Brains live in their remotes:** Commit and push brain changes soon after writing them, in logically grouped commits with explicit paths and clear messages. Run `git pull --rebase` before every push. Never force push, and never use `--no-verify` (the `brain-gate` pre-commit hook must pass). Only the home Mac pushes the personal brain; only a work Mac pushes the work brain. At session end, commit leftover changes (even other sessions') in logical groups.
 {{- if eq .WORK_ENVIRONMENT true }}
-- **Work vs. personal boundary:** Never write work content into `~/.local/share/brain`. Work content stays in the work brain (`WORK_BRAIN_DIR` in `~/.config/assistant/brains.conf`).
+- **Work brain only:** This Mac has no personal brain. Never clone or recreate `~/.local/share/brain`. Write to the work brain (`WORK_BRAIN_DIR` in `~/.config/assistant/brains.conf`).
 {{- else }}
 - **Home Mac only:** This is the personal home Mac. Never write or copy work content here.
 {{- end }}

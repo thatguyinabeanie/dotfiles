@@ -8,7 +8,7 @@ Manage the active brain's `Todo.md` file consistently across all agents.
 
 {{- if eq .WORK_ENVIRONMENT true }}
 - **Work todos (default on this work Mac):** `$WORK_BRAIN_DIR/Todo.md`. Read `WORK_BRAIN_DIR` from `~/.config/assistant/brains.conf`; default `~/.local/share/work-brain/Todo.md`.
-- **Personal todos (only when the user says personal):** `~/.local/share/brain/Todo.md`. Never put work content in the personal brain.
+- **Personal todos:** this Mac has no personal brain. Tell the user to add them on the home Mac or in Apple Reminders.
 {{- else }}
 - **Target file:** `~/.local/share/brain/Todo.md` (the one `Todo.md` of the personal brain).
 {{- end }}

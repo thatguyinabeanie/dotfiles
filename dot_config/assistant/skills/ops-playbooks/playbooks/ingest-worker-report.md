@@ -3,6 +3,9 @@
 **You own reading a finished worker's report and routing what it learned into the right brain files, before its pane is
 reaped.**
 
+On a work Mac there is no personal brain. Use the work brain (`WORK_BRAIN_DIR` in `~/.config/assistant/brains.conf`)
+wherever this playbook says `~/.local/share/brain`.
+
 1. Read the report from the worker's `✅ <name>: ... Report: <path>` message with `head -60 <report>`. Keep the result
    line and anything marked `needs you`. Destinations are `~/.local/share/brain/Todo.md`,
    `~/.local/share/brain/03-areas/assistant/Orchestrator Handoff.md`, the memory folder
