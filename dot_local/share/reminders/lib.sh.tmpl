@@ -35,6 +35,14 @@ if [ -n "${WORK_BRAIN_DIR:-}" ]; then : "${REMINDERS_NOTE:=$WORK_BRAIN_DIR/Activ
 REMINDERS_EVENTS="$REMINDERS_STATE_DIR/events.tsv"
 REMINDERS_PAUSE_FLAG="$REMINDERS_STATE_DIR/pause-all"
 
+# Banner rate limiter: at most one banner every REMINDERS_BANNER_MIN_GAP seconds, and at most
+# REMINDERS_BANNER_MAX_PER_HOUR in any rolling hour. State is one epoch per line, pruned to the
+# last hour and written atomically. It lives under .../assistant, like the other small assistant
+# state files (see the push-log hook); tests override it with REMINDERS_BANNER_STATE.
+: "${REMINDERS_BANNER_STATE:=${XDG_STATE_HOME:-$HOME/.local/state}/assistant/reminders-banner-times}"
+: "${REMINDERS_BANNER_MIN_GAP:=120}"
+: "${REMINDERS_BANNER_MAX_PER_HOUR:=6}"
+
 DATE=/bin/date
 AWK=/usr/bin/awk
 
@@ -63,6 +71,46 @@ rem_now() {
 
 # rem_fmt EPOCH FORMAT
 rem_fmt() { $DATE -r "$1" +"$2"; }
+
+# rem_banner_gate EPOCH: success when a banner may be shown at EPOCH. A missing or empty file
+# allows the first. Future timestamps count as recent, so a clock jump cannot open the gate.
+rem_banner_gate() {
+  local now="$1" last count
+  [ -f "$REMINDERS_BANNER_STATE" ] || return 0
+  # A read failure must not stop notifications: fail open (allow the banner).
+  last=$(LC_ALL=C $AWK '$1 ~ /^[0-9]+$/ { if ($1 > m) m = $1 } END { print m + 0 }' "$REMINDERS_BANNER_STATE" 2>/dev/null) || return 0
+  if [ "$last" -gt 0 ] && [ $((now - last)) -lt "$REMINDERS_BANNER_MIN_GAP" ]; then
+    return 1
+  fi
+  count=$(LC_ALL=C $AWK -v now="$now" '$1 ~ /^[0-9]+$/ && now - $1 < 3600 { n++ } END { print n + 0 }' "$REMINDERS_BANNER_STATE" 2>/dev/null) || return 0
+  [ "$count" -lt "$REMINDERS_BANNER_MAX_PER_HOUR" ]
+}
+
+# rem_banner_record EPOCH: remember a banner shown at EPOCH. Drops lines older than an hour and
+# replaces the file atomically: write a temp file in the same directory, then mv it over.
+rem_banner_record() {
+  local now="$1" tmp
+  mkdir -p "$(dirname "$REMINDERS_BANNER_STATE")" || return 1
+  tmp="$REMINDERS_BANNER_STATE.tmp.$$"
+  if [ -f "$REMINDERS_BANNER_STATE" ]; then
+    LC_ALL=C $AWK -v now="$now" '$1 ~ /^[0-9]+$/ && now - $1 < 3600' "$REMINDERS_BANNER_STATE" > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 1; }
+  else
+    : > "$tmp" || return 1
+  fi
+  printf '%s\n' "$now" >> "$tmp" || { rm -f "$tmp"; return 1; }
+  mv -f "$tmp" "$REMINDERS_BANNER_STATE" || { rm -f "$tmp"; return 1; }
+}
+
+# rem_deferred ID OCC RUNG: success when this rung was held by the banner rate limiter before.
+# reminders-tick records one `deferred` event when it first holds a rung, and uses this to keep a
+# held rung from being dropped as stale while it waits. rem_state ignores unknown events.
+rem_deferred() {
+  [ -f "$REMINDERS_EVENTS" ] || return 1
+  LC_ALL=C $AWK -F'\t' -v id="$1" -v occ="$2" -v arg="rung$3" '
+    $2 == id && $3 == occ && $4 == "deferred" && $5 == arg { found = 1 }
+    END { exit(found ? 0 : 1) }
+  ' "$REMINDERS_EVENTS"
+}
 
 # rem_window_open EPOCH: success when EPOCH falls inside the work window.
 rem_window_open() {
@@ -105,7 +153,7 @@ rem_entries() {
 }
 
 # rem_event ID OCC EVENT [ARG]: append one line to the state file. The only writer of events.
-# Events: rung1 rung2 rung3 done missed snooze held released.
+# Events: rung1 rung2 rung3 done missed snooze held released deferred.
 rem_event() {
   mkdir -p "$REMINDERS_STATE_DIR"
   printf '%s\t%s\t%s\t%s\t%s\n' "$(rem_now)" "$1" "$2" "$3" "${4:--}" >> "$REMINDERS_EVENTS"

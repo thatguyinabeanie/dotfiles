@@ -17,6 +17,9 @@
 #          if it never reports back, missed at +3 steps + 10 minutes.
 # A rung more than REMINDERS_STALE_SECONDS late is dropped and the reminder is marked missed, so
 # opening the lid after a sleep does not set off a burst of old nudges.
+# Banners are rate limited (lib.sh): at most one every 2 minutes and at most 6 an hour. A rung
+# that comes due while the limit is hit stays pending; the next allowed banner reports every
+# waiting reminder at once ("3 reminders waiting").
 # Quiet hours (work window in lib.sh): a reminder that comes due outside it is held, then released
 # at the first tick inside the window with the ladder restarted from that moment. `quiet:off` on an
 # entry bypasses this; it is meant for tests.
@@ -69,6 +72,10 @@ spawn() {
   if [ "$DRY_RUN" = 1 ]; then rem_log "dry-run: notify $*"; return 0; fi
   "$NOTIFY" "$@" </dev/null >> "$REMINDERS_LOG" 2>&1 &
 }
+
+# Rungs 1 and 2 are banners. Collect them and fire one banner after the loop, so several
+# reminders due at once become a single "N reminders waiting" banner (rate limited in lib.sh).
+b_id=(); b_occ=(); b_rung=(); b_msg=()
 
 while IFS=$'\t' read -r id at every level kind quiet say step msg; do
   occ_due=$(rem_occurrence "$id" "$at" "$every" "$NOW" || true)
@@ -130,19 +137,63 @@ EOF
 
   threshold=$(((n - 1) * step_s))
   [ "$elapsed" -ge "$threshold" ] || continue
-  if [ "$elapsed" -ge $((threshold + REMINDERS_STALE_SECONDS)) ]; then
-    rem_log "missed id=$id occ=$occ reason=stale rung=$n late=${elapsed}s"
-    event "$id" "$occ" missed stale
+
+  # Rate limit banners. A held rung records a `deferred` event but not the rung itself, so the
+  # reminder stays pending and fires at the next allowed banner. Check the gate before the stale
+  # rule so a rung cannot be dropped while it is waiting on the limiter.
+  if [ "$n" -le 2 ] && ! rem_banner_gate "$NOW"; then
+    if ! rem_deferred "$id" "$occ" "$n"; then event "$id" "$occ" deferred "rung$n"; fi
+    rem_log "deferred id=$id occ=$occ rung=$n reason=rate-limit"
     continue
   fi
 
+  if [ "$elapsed" -ge $((threshold + REMINDERS_STALE_SECONDS)) ]; then
+    # A rung the limiter held on purpose is not stale: it was waiting, so it must still fire.
+    if [ "$n" -le 2 ] && rem_deferred "$id" "$occ" "$n"; then
+      :
+    else
+      rem_log "missed id=$id occ=$occ reason=stale rung=$n late=${elapsed}s"
+      event "$id" "$occ" missed stale
+      continue
+    fi
+  fi
+
   [ "$msg" = "-" ] && msg=$id
-  rem_log "fire id=$id occ=$occ rung=$n level=$level"
-  # Record the rung first: if the notifier fails we do not want to fire it again next minute.
-  event "$id" "$occ" "rung$n"
   case "$n" in
-    1) spawn banner "Reminder" "$msg" ;;
-    2) spawn banner "Reminder (2nd nudge)" "$msg" ;;
-    3) spawn dialog "$id" "$occ" "$msg" "$say" ;;
+    1|2)
+      # Banners are batched after the loop, so several due rungs become one banner.
+      b_id+=("$id"); b_occ+=("$occ"); b_rung+=("$n"); b_msg+=("$msg") ;;
+    3)
+      rem_log "fire id=$id occ=$occ rung=$n level=$level"
+      # Record the rung first: if the notifier fails we do not want to fire it again next minute.
+      event "$id" "$occ" "rung$n"
+      spawn dialog "$id" "$occ" "$msg" "$say" ;;
   esac
 done < <(rem_entries)
+
+# ---- banner batch ----------------------------------------------------------------------------
+# One banner for every rung collected above. A single rung keeps its own message; a batch says how
+# many are waiting, so a burst of due reminders makes one sound instead of many.
+if [ "${#b_id[@]}" -gt 0 ]; then
+  count=${#b_id[@]}
+  if [ "$count" -eq 1 ]; then
+    if [ "${b_rung[0]}" -eq 2 ]; then title="Reminder (2nd nudge)"; else title=Reminder; fi
+    msg=${b_msg[0]}
+  else
+    title=Reminders
+    msg="$count reminders waiting"
+  fi
+  if [ "$DRY_RUN" = 1 ]; then
+    rem_log "dry-run: banner count=$count ids=${b_id[*]}"
+  else
+    rem_log "fire banner count=$count ids=${b_id[*]} msg=$msg"
+  fi
+  i=0
+  while [ "$i" -lt "$count" ]; do
+    # Record every rung first, the same rule as a single fire.
+    event "${b_id[$i]}" "${b_occ[$i]}" "rung${b_rung[$i]}"
+    i=$((i + 1))
+  done
+  [ "$DRY_RUN" = 1 ] || rem_banner_record "$NOW" || rem_log "banner state write failed"
+  spawn banner "$title" "$msg"
+fi
