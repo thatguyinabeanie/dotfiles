@@ -21,7 +21,6 @@
 .chezmoiscripts/macos/949-load-collect-agent-sessions.sh
 .chezmoiscripts/macos/950-load-collect-habits.sh
 .chezmoiscripts/macos/952-load-brain-distill.sh
-.chezmoiscripts/macos/953-load-brain-secret-scan.sh
 .chezmoiscripts/mise/before-20-install-mise.sh
 .chezmoiscripts/rust/before-30-install-rustup.sh
 .claude/CLAUDE.md
@@ -1059,7 +1058,6 @@ Library/Application Support/Cursor/User/keybindings.json
 Library/Application Support/Cursor/User/settings.json
 Library/Application Support/Zed/debug.json
 Library/LaunchAgents/com.user.brain-distill.plist
-Library/LaunchAgents/com.user.brain-secret-scan.plist
 Library/LaunchAgents/com.user.collect-agent-sessions.plist
 Library/LaunchAgents/com.user.collect-habits.plist
 Library/LaunchAgents/com.user.ensure-obsidian.plist

@@ -4,7 +4,7 @@
 # (mise-upgrade is otherwise loaded once by run_once_before-20-install-mise). Reruns when a plist or the job table changes.
 # catchup plist hash: {{ include "Library/LaunchAgents/com.user.job-catchup.plist.tmpl" | sha256sum }}
 # mise-upgrade plist hash: {{ include "Library/LaunchAgents/com.user.mise-upgrade.plist.tmpl" | sha256sum }}
-# job table hash: {{ include "dot_config/assistant/catchup.conf" | sha256sum }}
+# job table hash: {{ include "dot_config/assistant/catchup.conf.tmpl" | sha256sum }}
 set -euo pipefail
 
 agents="{{ .chezmoi.homeDir }}/Library/LaunchAgents"

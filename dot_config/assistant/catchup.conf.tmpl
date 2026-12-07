@@ -20,4 +20,6 @@ collect-habits|*|21:35|*|$HOME/.local/bin/brain-auto collect habits
 brain-distill|*|18:00|*|$HOME/.local/bin/brain-auto distill --scheduled
 # Weekly secret scan of this machine's brain. On findings it exits 1, gets no stamp, and is rerun at the next
 # hourly check until a clean run; the script sends its banner only when the findings change.
+{{ if .WORK_ENVIRONMENT -}}
 brain-secret-scan|7|10:30|*|$HOME/.local/bin/brain-secret-scan scan
+{{ end -}}

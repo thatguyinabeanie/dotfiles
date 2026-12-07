@@ -63,7 +63,7 @@ copy. This replaces the old rule "never run git in `~/.local/share/brain`".
 - Run `git pull --rebase` before every push. Never force push. Never use `--no-verify`: the
   `brain-gate` and secret-scan pre-commit hooks and the secret-scan pre-push hook must pass.
 - Secrets never go in a brain (keep them in 1Password). The hooks scan every commit and push with
-  gitleaks, and a weekly job scans each brain's full history. If a scan flags something, treat it
+  gitleaks, and on work Macs a weekly job also scans the brain's full history. If a scan flags something, treat it
   as real until proven otherwise: never print, paste or quote the matched value, remove it, and
   tell me. If a real secret was already pushed, rotate it first, because deleting the line does not
   remove it from history. Runbook: brain `03-areas/assistant/runbooks/Secret Scanning.md`.

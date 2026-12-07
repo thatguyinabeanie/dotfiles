@@ -54,6 +54,12 @@ Library/LaunchAgents/com.user.brain-backup.plist
 Library/LaunchAgents/com.user.reminders-tick.plist
 {{- end }}
 
+# weekly brain-secret-scan job is off on home machines; the commit and push hooks still scan
+{{- if ne .WORK_ENVIRONMENT true }}
+.chezmoiscripts/macos/953-load-brain-secret-scan.sh
+Library/LaunchAgents/com.user.brain-secret-scan.plist
+{{- end }}
+
 # work dash (gh-dash config and the `dash` tmuxinator project) runs only on work machines
 {{- if ne .WORK_ENVIRONMENT true }}
 .config/gh-dash
