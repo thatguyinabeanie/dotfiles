@@ -21,6 +21,10 @@ applications:
     - name: antigravity-cli
       installer: [brew_cask]
       description: "Google Antigravity terminal CLI (agy)"
+    # Fully qualified on purpose: the Homebrew core cask named orca is an unrelated, disabled plotly tool.
+    - name: stablyai/orca/orca
+      installer: [brew_cask]
+      description: "Orca: run several coding agents side by side in git worktrees"
     - name: claude
       installer: [brew_cask]
     - name: claude-status-bar
