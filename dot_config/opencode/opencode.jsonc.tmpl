@@ -20,7 +20,18 @@
   },
 
   "mcp": {
-
+    "rea": {
+      "type": "local",
+      "command": [
+        "{{ .chezmoi.homeDir }}/.local/share/mise/installs/node/24/bin/node",
+        "{{ .chezmoi.homeDir }}/.local/share/mise/installs/node/24/bin/rea",
+        "mcp"
+      ],
+      "enabled": true,
+      "environment": {
+        "JAVA_HOME": "{{ .chezmoi.homeDir }}/.local/share/mise/installs/java/zulu-8.92.0.21"
+      }
+    }
   },
 
   "permission": {
