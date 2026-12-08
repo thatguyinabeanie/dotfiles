@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # opencode-task: run a FREE opencode model on a task in a throwaway clone of the public dotfiles repo,
-# then check and land the result. It never sees work content: the clone is public, the opencode config is
-# isolated (no Copilot token, no brain paths), and only opencode/*-free models are allowed.
+# then check and land the result. It never sees work content: the clone is public, HOME and the opencode
+# config are isolated (no Copilot token, no brain paths), and only opencode/ or opencode-go/ *-free run.
 #
-#   opencode-task run   <name> <prompt-file> [--model opencode/<x>-free] [--ref FILE]...
+#   opencode-task run   <name> <prompt-file> [--model opencode[-go]/<x>-free] [--ref FILE]...
 #   opencode-task check <name>                       apply the patch to a fresh clone, run cheap checks
 #   opencode-task land  <name> "<commit subject>"    apply to the dotfiles source and commit (no push)
 #   opencode-task wait  <name>                       block until a run finishes (it runs in a tmux window)
@@ -22,7 +22,9 @@ die() { echo "opencode-task: $*" >&2; exit 1; }
 
 find_opencode() {
   local bin
-  bin="$(cd "$HOME" && mise which opencode 2>/dev/null || true)"
+  # Not `mise which`: an npm-global opencode v1 under node can shadow the v2 tool.
+  bin="$(cd "$HOME" && mise where opencode 2>/dev/null || true)/node_modules/.bin/opencode"
+  [ -x "$bin" ] || bin=""
   [ -n "$bin" ] || bin="$(command -v opencode || true)"
   [ -n "$bin" ] || die "opencode not found"
   echo "$bin"
@@ -32,10 +34,37 @@ source_dir() {
   if command -v chezmoi >/dev/null 2>&1; then chezmoi source-path; else echo "$HOME/.local/share/chezmoi"; fi
 }
 
+# check and land run hooks and linters with your real HOME, so a model patch may not change anything
+# they (or git, mise) load or execute. Reads the patch through a scratch index: nothing is applied.
+guard_patch() { # guard_patch <repo> <patch>
+  local repo="$1" patch="$2" idx paths summary path lower
+  local safe='^[A-Za-z0-9_][A-Za-z0-9 ._/@+,-]*$'
+  idx="$(mktemp -d)"
+  if ! { GIT_INDEX_FILE="$idx/index" git -C "$repo" read-tree HEAD &&
+    GIT_INDEX_FILE="$idx/index" git -C "$repo" apply --cached "$patch"; }; then
+    rm -rf "$idx"
+    die "patch does not apply to $repo"
+  fi
+  paths="$(GIT_INDEX_FILE="$idx/index" git -C "$repo" diff --cached --no-renames --name-only HEAD)"
+  summary="$(GIT_INDEX_FILE="$idx/index" git -C "$repo" diff --cached --no-renames --summary HEAD)"
+  rm -rf "$idx"
+  [ -n "$paths" ] || die "patch changes no files"
+  case "$summary" in *"mode 120000"* | *"mode 160000"*) die "patch adds a symlink or submodule: review by hand" ;; esac
+  while IFS= read -r path; do
+    lower="$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')"
+    case "/$lower" in
+      */.* | */lefthook* | */stylua.toml | */selene.toml | /mise/* | /mise*.toml | /package.json | /opencode.json*)
+        die "patch touches executed config, review by hand: $path" ;;
+    esac
+    [[ "$path" =~ $safe ]] || die "patch has an unsafe file name: $path"
+  done <<<"$paths"
+}
+
 cmd_run() {
   local name="${1:-}" prompt_file="${2:-}"
   [ -n "$name" ] && [ -f "$prompt_file" ] || die "usage: run <name> <prompt-file> [--model M] [--ref FILE]..."
   shift 2
+  local opts=("$@")
   local model="$DEFAULT_MODEL" refs=()
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -45,8 +74,8 @@ cmd_run() {
     esac
   done
   case "$model" in
-    opencode/*-free) ;;
-    *) die "only opencode/*-free models are allowed, got: $model" ;;
+    opencode/*-free | opencode-go/*-free) ;;
+    *) die "only opencode/*-free and opencode-go/*-free models are allowed, got: $model" ;;
   esac
 
   # Visible by default: run in its own named window of the orchestrator tmux session. The inner copy
@@ -56,7 +85,7 @@ cmd_run() {
     tmux has-session -t orchestrator 2>/dev/null || die "no tmux session named orchestrator: start it first, runs are never headless"
     mkdir -p "$STATE/$name"; rm -f "$STATE/$name/DONE"
     local extra=""
-    [ $# -gt 0 ] && extra="$(printf '%q ' "$@")"
+    [ "${#opts[@]}" -gt 0 ] && extra="$(printf '%q ' "${opts[@]}")"
     tmux new-window -d -t orchestrator: -n "oc-$name" \
       "OPENCODE_TASK_INNER=1 bash $(printf '%q' "$0") run $(printf '%q' "$name") $(printf '%q' "$prompt_file") $extra"
     echo "started: tmux window orchestrator:oc-$name (opencode-task wait $name)"
@@ -65,16 +94,27 @@ cmd_run() {
 
   local oc out
   oc="$(find_opencode)"
+  # v1 ignores the "permissions" list below, which would leave the model unrestricted.
+  [[ "$("$oc" --version)" == *"v2."* ]] || die "opencode v2 is required, got: $oc"
   tmp="$(mktemp -d)"
   out="$STATE/$name"
-  mkdir -p "$out" "$tmp/xdg/config/opencode" "$tmp/xdg/data" "$tmp/xdg/state" "$tmp/xdg/cache"
+  mkdir -p "$out" "$tmp/xdg/config/opencode" "$tmp/xdg/data" "$tmp/xdg/state" "$tmp/xdg/cache" "$tmp/home"
   trap 'rm -rf "$tmp"' EXIT
 
   cat >"$tmp/xdg/config/opencode/opencode.json" <<EOF
 {
   "\$schema": "https://opencode.ai/config.json",
   "model": "$model",
-  "permission": { "edit": "allow", "bash": "deny", "webfetch": "deny", "external_directory": "deny" }
+  "share": "disabled",
+  "permissions": [
+    { "action": "*", "resource": "*", "effect": "deny" },
+    { "action": "read", "resource": "*", "effect": "allow" },
+    { "action": "glob", "resource": "*", "effect": "allow" },
+    { "action": "grep", "resource": "*", "effect": "allow" },
+    { "action": "edit", "resource": "*", "effect": "allow" },
+    { "action": "edit", "resource": "opencode.json*", "effect": "deny" },
+    { "action": "edit", "resource": ".opencode/*", "effect": "deny" }
+  ]
 }
 EOF
   git clone -q "$REPO_URL" "$tmp/repo"
@@ -84,6 +124,28 @@ EOF
     for ref in "${refs[@]}"; do cp "$ref" "$tmp/repo/.refs/"; done
   fi
 
+  # The repo's own opencode config overrides ours (it allows shell and auto-shares), so park it.
+  local cfg parked=()
+  for cfg in opencode.json opencode.jsonc .opencode; do
+    if [ -e "$tmp/repo/$cfg" ]; then mv "$tmp/repo/$cfg" "$tmp/repo/$cfg.parked"; parked+=("$cfg"); fi
+  done
+
+  # HOME too: opencode reads ~/.claude/CLAUDE.md and skills from HOME, not from the XDG dirs.
+  # env -i: the tmux server's environment holds API keys that opencode must never inherit.
+  local isolated=(env -i PATH="$PATH" TERM="${TERM:-xterm-256color}" HOME="$tmp/home"
+    XDG_CONFIG_HOME="$tmp/xdg/config" XDG_DATA_HOME="$tmp/xdg/data"
+    XDG_STATE_HOME="$tmp/xdg/state" XDG_CACHE_HOME="$tmp/xdg/cache"
+    OPENCODE_DISABLE_PROJECT_CONFIG=1 OPENCODE_DISABLE_CLAUDE_CODE=1)
+  if [[ "$model" == opencode-go/* ]]; then
+    # Go needs the OpenCode login. Copy that one entry only; blanking refresh stops the copy rotating it.
+    "$oc" auth export opencode 2>/dev/null |
+      jq 'map(select(.integrationID == "opencode") | .value.refresh = "")' |
+      "${isolated[@]}" "$oc" auth import --standalone >/dev/null || die "could not copy the OpenCode login"
+  fi
+
+  # We run git on this clone afterwards: keep .git out of reach so the model cannot plant commands in it.
+  mv "$tmp/repo/.git" "$tmp/gitdir"
+
   local prompt
   prompt="$(cat "$prompt_file")"
   [ "${#refs[@]}" -gt 0 ] && prompt="$prompt Reference files are in .refs/ (read only: never edit them)."
@@ -91,10 +153,11 @@ EOF
   if [ -n "${OPENCODE_TASK_INNER:-}" ]; then tmux select-pane -T "oc-$name · 🏃 working: $model" 2>/dev/null || true; fi
   (
     cd "$tmp/repo"
-    env XDG_CONFIG_HOME="$tmp/xdg/config" XDG_DATA_HOME="$tmp/xdg/data" \
-        XDG_STATE_HOME="$tmp/xdg/state" XDG_CACHE_HOME="$tmp/xdg/cache" \
-      "$oc" run --standalone --model "$model" --title "$name" --archived "$prompt" 2>&1 | tee "$out/run.log" || true
-    git add -A -- . ':!.refs'
+    "${isolated[@]}" "$oc" run --standalone --model "$model" --title "$name" --archived "$prompt" 2>&1 | tee "$out/run.log" || true
+    for cfg in ${parked[@]+"${parked[@]}"}; do mv "$cfg.parked" "$cfg"; done
+    rm -rf .git
+    mv "$tmp/gitdir" .git
+    git add -A -f -- . ':!.refs' # -f: the repo ignores *.md, and the clone was fresh
     git diff --cached >"$out/patch.diff"
     git diff --cached --stat >"$out/patch.stat"
   )
@@ -124,6 +187,7 @@ cmd_check() {
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
   git clone -q "$REPO_URL" "$tmp/repo"
+  guard_patch "$tmp/repo" "$patch"
   cd "$tmp/repo"
   git apply --check "$patch" || die "patch does not apply to the current public repo"
   git apply "$patch"
@@ -153,6 +217,7 @@ cmd_land() {
   [ -s "$patch" ] || die "no patch for $name"
   src="$(source_dir)"
   [ -z "$(git -C "$src" status --porcelain)" ] || die "dotfiles source has uncommitted changes; land refuses to mix them"
+  guard_patch "$src" "$patch"
   git -C "$src" apply --check "$patch" || die "patch does not apply to $src"
   git -C "$src" apply "$patch"
   git -C "$src" add -A
