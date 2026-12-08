@@ -1,5 +1,5 @@
 // Shared Stage 1 plumbing: frontmatter contract, content hash, mkdir lock, atomic writes, path building.
-// Contract: "Two-Stage Brain Automation Plan" Contracts 1 and 2 (brain note, 03-areas/assistant).
+// Contract: "Two-Stage Brain Automation Plan" Contracts 1 and 2 (brain note, assistant).
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";

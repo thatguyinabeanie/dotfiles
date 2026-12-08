@@ -119,7 +119,7 @@ if [ -f "$f" ]; then
   section "🎯 What matters first" "$f" | bullets 130 5
 fi
 
-f="$OBSIDIAN/03-areas/assistant/Orchestrator Handoff.md"
+f="$OBSIDIAN/assistant/Orchestrator Handoff.md"
 if [ -f "$f" ]; then
   src "🏃 In flight / ⏳ waiting on the user" "$f"
   section "🏃 In flight" "$f" | bullets 140 3

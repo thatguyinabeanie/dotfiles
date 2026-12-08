@@ -1,7 +1,7 @@
 # Scheduled automations (system-owned, run by launchd on this Mac)
 #
 # brain_distill: Stage 2 of the two-stage brain automation (`brain-auto distill`).
-# Design: personal brain, 03-areas/assistant/Two-Stage Brain Automation Plan.md (Component 3).
+# Design: personal brain, assistant/Two-Stage Brain Automation Plan.md (Component 3).
 # Rendered into:
 #   - dot_config/brain-distill/env.tmpl                         -> ~/.config/brain-distill/env (read by brain-auto)
 #   - Library/LaunchAgents/com.user.brain-distill.plist.tmpl    -> the daily LaunchAgent (schedule, Disabled key)

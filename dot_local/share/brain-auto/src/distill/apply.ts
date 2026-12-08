@@ -176,7 +176,7 @@ export function sanitizeTitle(t: string): string {
 
 function opText(op: DistillOp): string {
   const m = op.create_meta;
-  // Path segments go on their own lines: a whole path like 01-projects/civis-analytics/OVERVIEW is
+  // Path segments go on their own lines: a whole path like civis-analytics/OVERVIEW is
   // 32+ mixed-case characters and would trip the base64-blob rule in redact.ts.
   return [...op.target_path.split("/"), op.section_heading ?? "", op.before ?? "", op.content, m?.title ?? "", ...(m?.tags ?? []), ...(m?.see_also ?? []), op.sensitivity_reason].join("\n");
 }

@@ -30,5 +30,5 @@ acting on it.**
 **Reply:** the worker name, model, pane ID, brief path, expected report path (`.reports/<date>-<name>.md`), and the
 output of Proof checks (b) to (d), including the pane title now showing.
 
-Source runbook: ~/.local/share/brain/03-areas/assistant/runbooks/Render and Spawn Worker.md
+Source runbook: ~/.local/share/brain/assistant/runbooks/Render and Spawn Worker.md
 (as of December 5, 2026)

@@ -141,7 +141,7 @@ describe("bundle", () => {
       mkdirSync(join(root, "01-projects", "alpha"), { recursive: true });
       writeFileSync(join(root, "01-projects", "alpha", "Alpha.md"), "---\nid: Alpha\ntags:\n  - project\n---\n");
       const manifest = buildManifest(root);
-      expect(manifest.allowedFolders).toEqual(["00-inbox/", "01-projects/alpha/", "02-resources/"]);
+      expect(manifest.allowedFolders).toEqual(["00-inbox/", "alpha/", "02-resources/"]);
       const a = { name: "2026-12-05--a", rel: "daily/auto/m/2026-12-05--a.md", period: "2026-12-05", mode: "snapshot" as const, delta: "A" };
       const b = { name: "2026-12-05--b", rel: "daily/auto/m/2026-12-05--b.md", period: "2026-12-05", mode: "snapshot" as const, delta: "B\r\n" };
       const x = buildBundle({ promptText: "P", schemaText: "{}", brain: "personal", runDate: "2026-12-05", manifest, sources: [a, b] });

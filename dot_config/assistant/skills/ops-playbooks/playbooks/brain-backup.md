@@ -17,5 +17,5 @@ The procedure itself lives in `~/.claude/skills/brain-sync/SKILL.md`, so do not 
 
 **Reply:** the work brain SHA pushed, or the exact log line for any conflict, lock skip, or blocked secret scan.
 
-Source runbook: ~/.local/share/brain/03-areas/assistant/runbooks/Brain Backup.md
+Source runbook: ~/.local/share/brain/assistant/runbooks/Brain Backup.md
 (as of December 5, 2026)

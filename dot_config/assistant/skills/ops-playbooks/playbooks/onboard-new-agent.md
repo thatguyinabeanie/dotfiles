@@ -14,5 +14,5 @@
 
 **Reply:** the agent, the files added or changed, the doc URLs with their dates, and the result of each Proof check, with any `skip:` steps and their reasons.
 
-Source runbook: ~/.local/share/brain/03-areas/assistant/runbooks/Onboard New Agent.md
+Source runbook: ~/.local/share/brain/assistant/runbooks/Onboard New Agent.md
 (as of December 5, 2026)

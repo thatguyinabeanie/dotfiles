@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """unanswered-scan: find Claude conversations where you may have forgotten to reply, and nudge you.
 
-Two stages (design: ~/.local/share/brain/03-areas/assistant/Unanswered Nudge.md):
+Two stages (design: ~/.local/share/brain/assistant/Unanswered Nudge.md):
   1. Plain parsing, no AI. Reads ~/.claude/projects/*/*.jsonl modified in the last 24 hours and keeps a
      session as a candidate when there is no real user message after the last assistant output,
      the last output is at least 60 minutes old, and one of these signals holds:

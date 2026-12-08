@@ -25,8 +25,8 @@ export const FIXTURE_DELTA = [
 ].join("\n");
 
 const FIXTURE_NOTES: Record<string, string> = {
-  "01-projects/home-assistant/Home Assistant.md": "---\nid: Home Assistant\naliases: []\ntags:\n  - project\n  - home-assistant\ntype: project\nupdated: 2026-11-01\n---\n\n# Home Assistant\n\n## Log\n\n- 11/01/2026: Installed on the mini PC.\n",
-  "01-projects/polaroid-slr680/Polaroid SLR 680 Mod.md": "---\nid: Polaroid SLR 680 Mod\naliases: []\ntags:\n  - project\n  - polaroid\ntype: project\nupdated: 2026-10-01\n---\n\n# Polaroid SLR 680 Mod\n\n## Log\n\n",
+  "home-assistant/Home Assistant.md": "---\nid: Home Assistant\naliases: []\ntags:\n  - project\n  - home-assistant\ntype: project\nupdated: 2026-11-01\n---\n\n# Home Assistant\n\n## Log\n\n- 11/01/2026: Installed on the mini PC.\n",
+  "polaroid-slr680/Polaroid SLR 680 Mod.md": "---\nid: Polaroid SLR 680 Mod\naliases: []\ntags:\n  - project\n  - polaroid\ntype: project\nupdated: 2026-10-01\n---\n\n# Polaroid SLR 680 Mod\n\n## Log\n\n",
   "02-resources/Film Notes.md": "---\nid: Film Notes\naliases: []\ntags:\n  - resource\n---\n\n# Film Notes\n",
   "00-inbox/README.md": "# Inbox\n",
 };

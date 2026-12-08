@@ -21,5 +21,5 @@ it from the start.**
 **Reply:** each worker messaged with the delivery result, the pane acknowledgment text, the `grep -n` line from the
 brief, and a note that check (c) is pending until the final report arrives.
 
-Source runbook: ~/.local/share/brain/03-areas/assistant/runbooks/Steer a Running Worker.md
+Source runbook: ~/.local/share/brain/assistant/runbooks/Steer a Running Worker.md
 (as of December 5, 2026)

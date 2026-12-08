@@ -30,5 +30,5 @@ work brain.**
 **Reply:** the output file path, row counts for authored and review-requested PRs against the `jq length` numbers, the
 grep count of as-of dates, which Jira path was used, and every `(unverified)` row.
 
-Source runbook: ~/.local/share/brain/03-areas/assistant/runbooks/Digest PRs and Jira.md
+Source runbook: ~/.local/share/brain/assistant/runbooks/Digest PRs and Jira.md
 (as of December 5, 2026)

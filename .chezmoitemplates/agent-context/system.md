@@ -90,7 +90,7 @@ copy.
   gitleaks, and on work Macs a weekly job also scans the brain's full history. If a scan flags something, treat it
   as real until proven otherwise: never print, paste or quote the matched value, remove it, and
   tell me. If a real secret was already pushed, rotate it first, because deleting the line does not
-  remove it from history. Runbook: brain `03-areas/assistant/runbooks/Secret Scanning.md`.
+  remove it from history. Runbook: brain `assistant/runbooks/Secret Scanning.md`.
 - At the end of a session, commit leftover brain changes in logical groups, even ones another
   session made. Everything in the brain is mine, and unpushed notes are what is at risk.
 - Obsidian Git stays disabled (decided on December 6, 2026). Agents commit and push the brain and own the

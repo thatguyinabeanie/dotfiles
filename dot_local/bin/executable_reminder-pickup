@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """reminder-pickup: notice new reminders (for example ones made with Siri) and add the prep they need.
 
-Design: personal brain, 03-areas/assistant/Reminder Pickup Design.md. Runbook: runbooks/Reminder Pickup.md.
+Design: personal brain, assistant/Reminder Pickup Design.md. Runbook: runbooks/Reminder Pickup.md.
 
 Each run (launchd, once each morning through job-catchup):
   1. Stops at once if ~/.local/state/assistant/autonomy-off exists: no model call, no writes.

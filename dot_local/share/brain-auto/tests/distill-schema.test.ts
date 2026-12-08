@@ -8,7 +8,7 @@ const good = {
   summary: "One log line.",
   ops: [
     {
-      target_path: "01-projects/home-assistant/Home Assistant.md",
+      target_path: "home-assistant/Home Assistant.md",
       action: "append_section",
       section_heading: "## Log",
       before: null,

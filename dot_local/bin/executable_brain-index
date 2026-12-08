@@ -18,7 +18,7 @@ Deterministic on purpose: the block holds no clock time. The "as of" date is the
 
 Personal brain rules (it is read by agents on the home laptop, so it must hold no work content):
   1. A note whose `source:` frontmatter starts with ~/source/resume/ is a generated mirror, and so is
-     every note in the same two-level folder (for example 01-projects/<x>/ or 03-areas/<x>/).
+     every note in the same two-level folder (for example <x>/ or <x>/).
      Mirror notes are left out of every count, list and tag total. Nothing says anything was left out.
   1b. A note whose title has a work-hint word (WORKISH_TITLE below) is left out the same way.
       This is a title heuristic, not a classifier: it errs toward leaving a note out.
@@ -98,10 +98,10 @@ START = {
     "personal": [
         ("Hubs.md", "top-level map of this brain"),
         ("Projects.md", "projects and what is in flight"),
-        ("03-areas/assistant/Assistant Hub.md", "the assistant area: design notes and tooling"),
-        ("03-areas/assistant/Queue.md", "personal and shared queue"),
-        ("03-areas/assistant/Lexicon.md", "what terms mean"),
-        ("03-areas/assistant/runbooks/README.md", "runbooks: how each automation and tool works"),
+        ("assistant/Assistant Hub.md", "the assistant area: design notes and tooling"),
+        ("assistant/Queue.md", "personal and shared queue"),
+        ("assistant/Lexicon.md", "what terms mean"),
+        ("assistant/runbooks/README.md", "runbooks: how each automation and tool works"),
     ],
 }
 NAMES = {"work": "work", "personal": "personal", "obsidian": "personal"}

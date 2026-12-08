@@ -15,7 +15,7 @@ Everything else in "pstack Precedence" still applies.
 1. **Questions** (overrides "pstack Precedence" on Autonomy and `worker.md` questions): do not stop
    to ask on reversible work. Irreversible or destructive actions still pause. The reminders and
    calendar rule stays: ask first for calendar events, anything involving other people, and anything
-   sensitive (brain `03-areas/assistant/Reminders and Automation Design.md`).
+   sensitive (brain `assistant/Reminders and Automation Design.md`).
 2. **Reply and prose style** (overrides "pstack Precedence" on reply style): write short declarative
    sentences, with no long dashes and no colon as a connector. Keep my lists, headings and emoji.
 3. **Pull requests** (overrides the draft PR bullet in "Push early so CI starts" and the "draft-PR

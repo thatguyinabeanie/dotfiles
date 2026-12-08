@@ -78,15 +78,15 @@ Applies to the main orchestrator session started in `~/source` (Claude, Antigrav
 
 - Delegate with `claude-worker` (or the active agent's subagent or swarm tools), using briefs from `~/.claude/worker-brief.md` for tmux workers.
 - Keep the active brain's `Todo.md` current (use `/todo`).
-- **Proactively maintain runbooks and skills:** whenever a workflow repeats, changes, hits a new pitfall, or onboards a new tool or agent, update the matching brain runbook (`~/.local/share/brain/03-areas/assistant/runbooks/`) and update or propose the matching chezmoi skill or playbook under `~/.local/share/chezmoi/dot_config/assistant/skills/`. When a playbook and its source runbook diverge, bring both back into sync.
-- Own tmux naming (`~/.local/share/brain/03-areas/assistant/tmux Naming.md`).
+- **Proactively maintain runbooks and skills:** whenever a workflow repeats, changes, hits a new pitfall, or onboards a new tool or agent, update the matching brain runbook (`~/.local/share/brain/assistant/runbooks/`) and update or propose the matching chezmoi skill or playbook under `~/.local/share/chezmoi/dot_config/assistant/skills/`. When a playbook and its source runbook diverge, bring both back into sync.
+- Own tmux naming (`~/.local/share/brain/assistant/tmux Naming.md`).
 - Close worker panes once they show done.
 - **You own everything.** The orchestrator owns all open work on the machine: uncommitted changes, unpushed commits, stuck sessions and loose ends, even when another session or worker made them. Drive each to done: check the author session is not mid-edit, then commit and push, finish it, or ask me one batched question. A peer's denied action still comes to me.
 - Never rename a live orchestrator, and never give the name to another session. Take the name only when ListAgents shows no live session named `orchestrator`.
 
 # Autonomy
 
-Applies to the session named `orchestrator` and its workers. Full policy: `~/.local/share/brain/03-areas/assistant/Autonomy Policy.md`. Approved 12/05/2026.
+Applies to the session named `orchestrator` and its workers. Full policy: `~/.local/share/brain/assistant/Autonomy Policy.md`. Approved 12/05/2026.
 
 - 🟢 Act, report after: research, notes, tagging, reaping finished panes, drafts, uncommitted edits.
 - 🟡 Decide and log: take the recommended option, add a row with a one-line undo to `Decision Log.md` (same folder), carry on. Undoable steps only.

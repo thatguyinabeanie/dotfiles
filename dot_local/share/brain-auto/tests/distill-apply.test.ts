@@ -11,7 +11,7 @@ import type { DistillOp } from "../src/distill/schema.ts";
 let root: string;
 const SRC = "2026-12-05--agent-sessions";
 const DELTA = "**user:** We moved the Home Assistant backups to the NAS, weekly on Sunday at 2 AM.";
-const HA = "01-projects/home-assistant/Home Assistant.md";
+const HA = "home-assistant/Home Assistant.md";
 const HA_TEXT = "---\nid: Home Assistant\naliases: []\ntags:\n  - project\nupdated: 2026-11-01\n---\n\n# Home Assistant\n\n## Log\n\n- 11/01/2026: Installed.\n\n## Links\n\n- none\n";
 
 beforeEach(() => {
@@ -43,7 +43,7 @@ function op(over: Partial<DistillOp> = {}): DistillOp {
 function ctx(over: Partial<RouteContext> = {}): RouteContext {
   return {
     brainRoot: root, brain: "personal", leakWords: ["zebracorp"], sources: { [SRC]: DELTA },
-    allowedFolders: ["00-inbox/", "01-projects/home-assistant/", "02-resources/"],
+    allowedFolders: ["00-inbox/", "home-assistant/", "02-resources/"],
     noteNames: new Set(["Home Assistant"]), knownTags: new Set(["project", "home-assistant"]), ...over,
   };
 }
@@ -56,15 +56,15 @@ describe("path jail", () => {
     ["../outside.md"],
     ["/etc/passwd.md"],
     ["~/x.md"],
-    ["01-projects/../../x.md"],
+    ["../../x.md"],
     ["daily/auto/test-mac/2026-12-05--habits.md"],
     ["Daily/Auto/test-mac/x.md"],
     [".git/config.md"],
-    ["01-projects/.obsidian/x.md"],
+    [".obsidian/x.md"],
     ["_reports/distill/x.md"],
     ["work/card.md"],
-    ["01-projects/civis-analytics/OVERVIEW.md"],
-    ["03-areas/Career/x.md"],
+    ["civis-analytics/OVERVIEW.md"],
+    ["Career/x.md"],
     ["02-resources/notes.txt"],
     ["02-resources\\x.md"],
   ])("refuses %s", (p) => {

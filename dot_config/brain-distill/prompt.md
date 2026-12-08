@@ -27,7 +27,7 @@ existing note you would edit. Returning zero ops is a good answer when nothing i
 - Use `replace_exact` only to correct a fact that is now wrong. `before` must be copied exactly from
   the current note and appear once. Keep it short.
 - `content` is markdown. Log lines look like `- MM/DD/YYYY: what happened`.
-- `target_path` is relative to the brain root, for example `01-projects/home-assistant/Home Assistant.md`.
+- `target_path` is relative to the brain root, for example `home-assistant/Home Assistant.md`.
   Never target `daily/`, `_reports/`, `work/`, or any folder starting with a dot.
 
 ## Grounding and sources (required on every op)

@@ -9,7 +9,7 @@ Read-only. It never writes to a brain and never runs a git command that writes
 (every git call sets GIT_OPTIONAL_LOCKS=0, and nothing fetches). No network, no AI.
 Python 3 standard library only; `rich` draws the tables when it is installed, and a
 plain-text renderer takes over when it is not (or with --plain, or when piped).
-Runbook: ~/.local/share/brain/03-areas/assistant/runbooks/Brain Health.md
+Runbook: ~/.local/share/brain/assistant/runbooks/Brain Health.md
 Optional local config (${BRAINS_CONF:-~/.config/assistant/brains.conf}, via ~/.local/lib/brains_conf.py):
 WORK_BRAIN_DIR and SHARED_BRAIN_DIR. A brain whose directory is unset is left out of every section.
 The "Work cards" section checks every file under the vault's work/ folder with the same rules as the

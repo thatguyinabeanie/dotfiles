@@ -8,7 +8,7 @@ wherever this playbook says `~/.local/share/brain`.
 
 1. Read the report from the worker's `✅ <name>: ... Report: <path>` message with `head -60 <report>`. Keep the result
    line and anything marked `needs you`. Destinations are `~/.local/share/brain/Todo.md`,
-   `~/.local/share/brain/03-areas/assistant/Orchestrator Handoff.md`, the memory folder
+   `~/.local/share/brain/assistant/Orchestrator Handoff.md`, the memory folder
    `~/.claude/projects/-Users-gmendoza-source/memory/`, and today's daily note
    `~/.local/share/brain/daily/<date>.md`.
 2. Todo. Re-read `Todo.md` right before editing, make a targeted edit (a small Python `re.sub` with `count=1`, or the
@@ -35,5 +35,5 @@ wherever this playbook says `~/.local/share/brain`.
 **Reply:** the report's result line, each destination edited with the line added, the open-item counts before and after,
 and anything marked `needs you`.
 
-Source runbook: ~/.local/share/brain/03-areas/assistant/runbooks/Ingest Worker Report.md
+Source runbook: ~/.local/share/brain/assistant/runbooks/Ingest Worker Report.md
 (as of December 5, 2026)

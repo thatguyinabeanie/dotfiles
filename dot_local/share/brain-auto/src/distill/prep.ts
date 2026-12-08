@@ -207,7 +207,7 @@ export function scanSources(o: ScanOptions): ScanResult {
 // ---- brain manifest -----------------------------------------------------------------------------
 
 /** Generated career mirror folders (brain CLAUDE.md: "The career knowledge base is a mirror"). Lowercase. */
-export const MIRROR_PREFIXES = ["01-projects/civis-analytics/", "01-projects/relativity/", "01-projects/uic/", "03-areas/career/"];
+export const MIRROR_PREFIXES = ["civis-analytics/", "relativity/", "uic/", "career/"];
 
 /** Top-level folders the distiller never lists or writes (lowercase). */
 const SKIP_TOP = new Set(["daily", "_reports", "work", "node_modules"]);
