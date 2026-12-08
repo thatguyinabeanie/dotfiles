@@ -267,18 +267,23 @@ export function buildManifest(brainRoot: string): Manifest {
     }
   };
   walk("");
+  // The brain is flat (12/08/2026): every project and area is a top-level folder, so the allowed
+  // folders are all top-level directories except the skip list and the generated mirror folders.
   const folders = new Set<string>(["00-inbox/", "02-resources/"]);
-  for (const top of ["01-projects", "03-areas"]) {
-    try {
-      for (const d of readdirSync(join(brainRoot, top)).sort()) {
-        if (d.startsWith(".")) continue;
-        const rel = `${top}/${d}/`;
-        if (isMirror(rel.toLowerCase())) continue;
-        if (lstatSync(join(brainRoot, top, d)).isDirectory()) folders.add(rel);
+  try {
+    for (const d of readdirSync(brainRoot).sort()) {
+      if (d.startsWith(".")) continue;
+      const rel = `${d}/`;
+      if (SKIP_TOP.has(d.toLowerCase())) continue;
+      if (isMirror(rel.toLowerCase())) continue;
+      try {
+        if (lstatSync(join(brainRoot, d)).isDirectory()) folders.add(rel);
+      } catch {
+        // unreadable entry
       }
-    } catch {
-      // folder missing in this brain
     }
+  } catch {
+    // brain root missing
   }
   return {
     allowedFolders: [...folders].sort(),

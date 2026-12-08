@@ -16,8 +16,8 @@ const HA_TEXT = "---\nid: Home Assistant\naliases: []\ntags:\n  - project\nupdat
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "distill-apply-"));
-  mkdirSync(join(root, "01-projects", "home-assistant"), { recursive: true });
-  mkdirSync(join(root, "01-projects", "civis-analytics"), { recursive: true });
+  mkdirSync(join(root, "home-assistant"), { recursive: true });
+  mkdirSync(join(root, "civis-analytics"), { recursive: true });
   mkdirSync(join(root, "02-resources"), { recursive: true });
   writeFileSync(join(root, HA), HA_TEXT);
 });
