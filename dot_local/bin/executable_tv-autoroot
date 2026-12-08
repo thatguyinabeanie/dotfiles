@@ -1,0 +1,86 @@
+#!/bin/zsh
+# tv-autoroot - root the TCL TV (GhostLock) whenever it joins the network.
+#
+# Design notes:
+# - Never reboots the TV (a reboot here would re-trigger the watcher = reboot loop).
+# - Skips silently when the TV is unreachable, still booting, or already rooted.
+# - Single instance via an atomic lock directory.
+# - Runs from launchd every couple of minutes; see com.user.tv-autoroot.plist.
+#
+# Exit codes: 0 = nothing to do or success, 1 = exploit attempted but failed.
+
+set -u
+
+TV=${TV:-192.168.1.192:5555}
+SU=${SU:-/data/local/tmp/su}
+ADB=${ADB:-/opt/homebrew/bin/adb}
+ROOT_DIR=${ROOT_DIR:-$HOME/source/tcl-qm6k-root}
+GHOSTLOCK=${GHOSTLOCK:-$ROOT_DIR/ghostlock}
+BIN=${BIN:-$GHOSTLOCK/dist/ghostlock-g08-v1.0.0/bin/preload}
+LOG=${LOG:-$HOME/.local/log/tv-autoroot.log}
+LOCK=${LOCK:-${TMPDIR:-/tmp}/tv-autoroot.lock}
+MAX_TRIES=${MAX_TRIES:-2}
+REMOTE_DIR=/data/local/tmp
+RUN_LOG=$REMOTE_DIR/ghostlock.autoroot.log
+
+mkdir -p "$(dirname "$LOG")"
+log() { print -r -- "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >> "$LOG"; }
+
+# Single instance: mkdir is atomic, unlike a plain pid file.
+if ! mkdir "$LOCK" 2>/dev/null; then
+  # Stale lock from a killed run?
+  if [[ -f "$LOCK/pid" ]] && ! kill -0 "$(cat "$LOCK/pid")" 2>/dev/null; then
+    rm -rf "$LOCK" && mkdir "$LOCK" 2>/dev/null || exit 0
+  else
+    exit 0
+  fi
+fi
+print -r -- $$ > "$LOCK/pid"
+trap 'rm -rf "$LOCK"' EXIT
+
+[[ -x "$ADB" ]] || ADB=$(command -v adb) || { log "adb not found"; exit 1; }
+[[ -f "$BIN" ]] || { log "preload binary missing at $BIN"; exit 1; }
+
+# 1. Is the TV reachable at all?
+"$ADB" connect "$TV" >/dev/null 2>&1
+[[ "$("$ADB" -s "$TV" get-state 2>/dev/null | tr -d '\r')" == device ]] || exit 0
+
+# 2. Fully booted?
+[[ "$("$ADB" -s "$TV" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]] || exit 0
+
+# 3. Already rooted? Test functionally: a stale su_daemon process can outlive
+# its socket, so a pgrep match alone is not proof of working root.
+if "$ADB" -s "$TV" shell "$SU -c id 2>/dev/null | grep -q uid=0" 2>/dev/null; then
+  log "already rooted; nothing to do"
+  exit 0
+fi
+
+log "TV online and unrooted; running GhostLock"
+
+for attempt in $(seq 1 "$MAX_TRIES"); do
+  if ! "$ADB" -s "$TV" push "$BIN" "$REMOTE_DIR/preload" >/dev/null 2>&1 ||
+     ! "$ADB" -s "$TV" shell "chmod 755 $REMOTE_DIR/preload" >/dev/null 2>&1; then
+    log "attempt $attempt: could not stage preload"
+    continue
+  fi
+  "$ADB" -s "$TV" shell "cd $REMOTE_DIR && rm -f $RUN_LOG && (nohup ./preload >$RUN_LOG 2>&1 &)" >/dev/null 2>&1
+
+  # Give the exploit time; ADB often drops while it runs, so treat a lost
+  # connection as inconclusive and re-check after reconnecting.
+  for tick in $(seq 1 60); do
+    sleep 3
+    "$ADB" connect "$TV" >/dev/null 2>&1
+    if "$ADB" -s "$TV" shell '[ -S /data/local/tmp/temp_su.sock ]' 2>/dev/null; then
+      log "attempt $attempt: ROOTED (su socket present)"
+      exit 0
+    fi
+    if "$ADB" -s "$TV" shell "grep -aqE 'Slide kaslr leak failed|abandoning boot|no ionroot near newest|write did not land' $RUN_LOG" 2>/dev/null; then
+      log "attempt $attempt: exploit gave up (see $RUN_LOG on TV)"
+      break
+    fi
+  done
+  log "attempt $attempt: no root socket after wait"
+done
+
+log "FAILED after $MAX_TRIES attempts"
+exit 1
