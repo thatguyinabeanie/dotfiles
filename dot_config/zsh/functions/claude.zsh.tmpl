@@ -79,11 +79,12 @@ claude() {
 
 # Code review a PR's branch: hop to (or create) its worktree, then start Claude with a
 # prompt that reviews the PR and leaves ONE pending (unsubmitted) GitHub review.
-# Usage: ccr <branch> [low|medium|high|xhigh|max]   (effort defaults to medium)
+# Usage: ccr <branch|pr-url> [low|medium|high|xhigh|max]   (effort defaults to medium)
+# A PR URL is resolved to its clone under ~/source/<repo>, so it works from any directory.
 ccr() {
   local branch="${1-}" effort="${2:-medium}"
   if [ -z "$branch" ]; then
-    echo "❌ Usage: ccr <branch> [low|medium|high|xhigh|max]"
+    echo "❌ Usage: ccr <branch|pr-url> [low|medium|high|xhigh|max]"
     return 1
   fi
   case "$effort" in
@@ -95,6 +96,24 @@ ccr() {
   esac
   command -v gh >/dev/null 2>&1 || { echo "❌ 'gh' not found in PATH"; return 1; }
   command -v claude >/dev/null 2>&1 || { echo "❌ 'claude' not found in PATH"; return 1; }
+
+  if [[ "$branch" =~ '^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+)' ]]; then
+    local pr_owner="${match[1]}" pr_repo="${match[2]%.git}" pr_num="${match[3]}"
+    local clone="$HOME/source/$pr_repo"
+    if [ ! -d "$clone" ]; then
+      echo "❌ No clone at ~/source/$pr_repo"
+      return 1
+    fi
+    # A same-named repo from another owner must never be reviewed by mistake.
+    local origin_url
+    origin_url=$(git -C "$clone" remote get-url origin 2>/dev/null)
+    if [[ "${(L)origin_url}" != *"${(L)pr_owner}/${(L)pr_repo}"* ]]; then
+      echo "❌ ~/source/$pr_repo origin does not match $pr_owner/$pr_repo"
+      return 1
+    fi
+    cd "$clone" || return $?
+    branch="$pr_num"
+  fi
 
   local main_root
   main_root=$(git worktree list --porcelain 2>/dev/null | head -1 | sed 's/^worktree //')

@@ -34,6 +34,7 @@
 !dot_config/self-reflect/prompt*.md
 !dot_local/lib/claude-digest.sh
 !dot_local/lib/brains-conf.sh
+!dot_local/share/raycast-scripts/*.sh
 
 .superpowers
 

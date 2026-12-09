@@ -1055,6 +1055,7 @@
 .local/share/herdr/vim-herdr-navigation/tests/nvim.lua
 .local/share/herdr/vim-herdr-navigation/tests/test.sh
 .local/share/herdr/vim-herdr-navigation/tests/vim.vim
+.local/share/raycast-scripts/review-pr.sh
 .local/share/reminder-pickup/eventkit.swift
 .pi/agent/AGENTS.md
 .rustup/settings.toml
