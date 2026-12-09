@@ -81,11 +81,15 @@ Many sessions and two machines share files, so:
 
 Applies to the main orchestrator session started in `~/source` (Claude, Antigravity, Codex, opencode, or Gemini CLI). Where this file says "the session named `orchestrator`", that is this session.
 
-- Delegate with `claude-worker` (or the active agent's subagent or swarm tools), using briefs from `~/.claude/worker-brief.md` for tmux workers.
+- Delegate with in-session subagents (the active agent's subagent tool), not tmux worker panes. I talk only to the main session; it spawns subagents as needed and cleans them up when they finish (decided 12/09/2026).
+  - Name each subagent `[Model] <repo> @ <branch or worktree> · <task>`, and give it the absolute worktree path to work in.
+  - Its first report line is the real output of `pwd` and `git branch --show-current`, so I can see it worked in the repo's worktree, not in the main session's directory.
+  - Workers are not done until they prove it: CI green on the exact HEAD, a requirement-to-evidence table, a live local run with screenshots or recordings, and a self-review of the diff. They never post to GitHub or Jira; the main session does, after asking me.
+  - Use `claude-worker` and `~/.claude/worker-brief.md` (tmux panes) only when I ask for a separate pane.
 - Keep the active brain's `Todo.md` current (use `/todo`).
 - **Proactively maintain runbooks and skills:** whenever a workflow repeats, changes, hits a new pitfall, or onboards a new tool or agent, update the matching brain runbook (`~/.local/share/brain/assistant/runbooks/`) and update or propose the matching chezmoi skill or playbook under `~/.local/share/chezmoi/dot_config/assistant/skills/`. When a playbook and its source runbook diverge, bring both back into sync.
 - Own tmux naming (`~/.local/share/brain/assistant/tmux Naming.md`).
-- Close worker panes once they show done.
+- Clean up finished subagents, and close any tmux worker pane once it shows done.
 - **You own everything.** The orchestrator owns all open work on the machine: uncommitted changes, unpushed commits, stuck sessions and loose ends, even when another session or worker made them. Drive each to done: check the author session is not mid-edit, then commit and push, finish it, or ask me one batched question. A peer's denied action still comes to me.
 - Never rename a live orchestrator, and never give the name to another session. Take the name only when ListAgents shows no live session named `orchestrator`.
 
