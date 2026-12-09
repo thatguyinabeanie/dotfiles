@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Install the vault hooks (every machine): pre-commit runs brain-gate and then brain-secret-scan on the
-# staged changes; pre-push refuses on a work Mac (only the home Mac pushes the personal vault), then
-# runs brain-secret-scan on the commits being pushed. Runs on every apply (not
+# staged changes; pre-push runs brain-secret-scan on the commits being pushed. Both hooks refuse first on a
+# work Mac: work Macs treat the personal brain as read-only (12/09/2026). Runs on every apply (not
 # run_onchange), so it also installs after a late or repeated vault clone. It is idempotent and quiet.
 # .git/hooks does not sync between machines, so chezmoi installs small shims into it. The shims call
 # ~/.local/bin/brain-gate and ~/.local/bin/brain-secret-scan, so updating either never needs a reinstall.
@@ -15,9 +15,9 @@ set -uo pipefail
 
 VAULT="${BRAIN_GATE_DIR:-$HOME/.local/share/brain}"
 SRC=".chezmoiscripts/run_after_947-install-brain-gate-hook.sh"
-# v2 adds the secret scan. The "# brain-gate-hook" prefix is how a v1 hook is recognised as ours.
-MARKER="# brain-gate-hook v2 (managed by chezmoi: $SRC)"
-PUSH_MARKER="# brain-secret-scan-hook v2 (managed by chezmoi: $SRC)"
+# v2 adds the secret scan, v3 the work-Mac read-only refusal. The "# brain-gate-hook" prefix is how a v1 hook is recognised as ours.
+MARKER="# brain-gate-hook v3 (managed by chezmoi: $SRC)"
+PUSH_MARKER="# brain-secret-scan-hook v3 (managed by chezmoi: $SRC)"
 
 if [ ! -d "$VAULT/.git" ]; then
   echo "brain hooks: skipped, $VAULT is not a git repo (not cloned yet, or a gitfile)"
@@ -28,9 +28,21 @@ if grep -qiE '^[[:space:]]*hooksPath[[:space:]]*=' "$VAULT/.git/config" 2> /dev/
   echo "brain hooks: WARNING core.hooksPath is set in $VAULT/.git/config, so .git/hooks is ignored and the hooks will not run" >&2
 fi
 
+# Shared refusal. The flag is the one chezmoi stores at init; the path is absolute on purpose.
+READONLY_GUARD() {
+  cat << EOF
+# 0. Work Macs treat the personal brain as read-only: no commits, no pushes.
+if [ "\$(/usr/bin/defaults read com.chezmoi.config work_environment 2> /dev/null)" = "true" ]; then
+  echo "brain $1: refused. Work Macs treat the personal brain as read-only." >&2
+  exit 1
+fi
+EOF
+}
+
 WANT=$(cat << EOF
 #!/bin/sh
 $MARKER
+$(READONLY_GUARD pre-commit)
 # 1. brain-gate on the staged files. Exit 1 from the gate means "refused". If the gate is missing or
 #    crashes, refuse only when files under work/ are staged, so personal commits are never blocked.
 gate="\${BRAIN_GATE_BIN:-\$HOME/.local/bin/brain-gate}"
@@ -63,12 +75,8 @@ EOF
 PUSH_WANT=$(cat << EOF
 #!/bin/sh
 $PUSH_MARKER
-# 1. Only the home Mac pushes the personal vault. The flag is the one chezmoi stores at init.
-if [ "\$(/usr/bin/defaults read com.chezmoi.config work_environment 2> /dev/null)" = "true" ]; then
-  echo "brain pre-push: refused. This is a work Mac, and only the home Mac pushes the personal brain." >&2
-  exit 1
-fi
-# 2. Secret scan of the commits being pushed (stdin: one ref line each). The backstop for a commit made
+$(READONLY_GUARD pre-push)
+# Secret scan of the commits being pushed (stdin: one ref line each). The backstop for a commit made
 # with --no-verify. Fails closed: any non-zero exit refuses the push.
 scan="\${BRAIN_SECRET_SCAN_BIN:-\$HOME/.local/bin/brain-secret-scan}"
 if [ ! -x "\$scan" ]; then

@@ -1,6 +1,5 @@
 .agents/skills
 .chezmoiscripts/100-generate-shell-init-cache.sh
-.chezmoiscripts/946-remove-personal-brain-on-work.sh
 .chezmoiscripts/947-install-brain-gate-hook.sh
 .chezmoiscripts/948-build-brain-auto.sh
 .chezmoiscripts/954-install-push-log-hook.sh
