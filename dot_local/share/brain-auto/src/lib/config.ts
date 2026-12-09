@@ -73,12 +73,15 @@ export function loadConfig(env: Env = process.env): Config {
   const machineConf = parseKeyValueConf(readIfExists(env.BRAIN_AUTO_MACHINE_CONF || join(cfgDir, "machine.conf")), home);
   const collectorsText = readIfExists(env.BRAIN_AUTO_COLLECTORS || join(cfgDir, "collectors.json"));
   const parsed = collectorsText ? (JSON.parse(collectorsText) as { collectors?: Record<string, CollectorSpec> }) : {};
+  // Work Macs treat the personal brain as read-only: machine.conf (rendered by chezmoi) says so, and an
+  // empty root makes every writer refuse. BRAIN_AUTO_PERSONAL_DIR (tests, scratch runs) overrides it.
+  const personalReadOnly = machineConf.PERSONAL_BRAIN_READ_ONLY === "true";
   const machineId = env.BRAIN_AUTO_MACHINE_ID || machineConf.MACHINE_ID || "";
   if (!machineId) throw new Error("MACHINE_ID missing: expected ~/.config/assistant/machine.conf (rendered by chezmoi)");
   return {
     home,
     brains: {
-      personal: env.BRAIN_AUTO_PERSONAL_DIR || join(home, ".local", "share", "brain"),
+      personal: env.BRAIN_AUTO_PERSONAL_DIR || (personalReadOnly ? "" : join(home, ".local", "share", "brain")),
       work: conf.WORK_BRAIN_DIR || "",
     },
     machineId,

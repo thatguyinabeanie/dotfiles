@@ -8,8 +8,8 @@
 #        brain-backup now [--dry-run]
 #        brain-backup vacation on|off|status
 #        brain-backup claude-pause on|off|status
-#   This script never touches the personal brain: a work Mac does not keep it
-#   (.chezmoiscripts/run_after_946-remove-personal-brain-on-work.sh.tmpl).
+#   This script only ever touches the work brain. The personal brain is present on work Macs too
+#   (12/09/2026) but is read-only there: nothing commits, pushes or regenerates files in it.
 #   now        manual fast path: skip the day, time, and vacation guards and harvest right away,
 #              then sync the work brain, the same as an hourly run. The work-machine guard still applies.
 #   The work brain is WORK_BRAIN_DIR from the optional local brains config

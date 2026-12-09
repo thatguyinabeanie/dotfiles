@@ -11,6 +11,15 @@
 #       LEAK_SCAN_SUBDIRS
 # Callers decide what an empty key means (usually: skip that feature).
 
+# is_work_mac: true on a work Mac. WORK_ENVIRONMENT (env override, used by tests) wins, else the flag
+# chezmoi stores at init. Work Macs treat the personal brain as read-only (12/09/2026): scripts that
+# write into it call this and skip.
+is_work_mac() {
+  local w="${WORK_ENVIRONMENT:-}"
+  [ -n "$w" ] || w=$(/usr/bin/defaults read com.chezmoi.config work_environment 2> /dev/null)
+  case "$w" in true | 1) return 0 ;; *) return 1 ;; esac
+}
+
 brains_conf_load() {
   local conf="${BRAINS_CONF:-$HOME/.config/assistant/brains.conf}" key val
   WORK_BRAIN_DIR="" SHARED_BRAIN_DIR="" BOOTCARD_SPRINT_FILE="" BOOTCARD_RADAR_FILE=""

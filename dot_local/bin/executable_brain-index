@@ -16,7 +16,7 @@ and happens only when the result differs, so repeated runs change nothing (no ch
 Deterministic on purpose: the block holds no clock time. The "as of" date is the newest `updated`
 (else `collected`) date among the indexed notes, and "recent" means the 14 days before that date.
 
-Personal brain rules (it is read by agents on the home laptop, so it must hold no work content):
+Personal brain rules (it is read by agents on every Mac, so it must hold no work content):
   1. A note whose `source:` frontmatter starts with ~/source/resume/ is a generated mirror, and so is
      every note in the same two-level folder (for example <x>/ or <x>/).
      Mirror notes are left out of every count, list and tag total. Nothing says anything was left out.
@@ -339,6 +339,10 @@ def atomic_write(path, text):
 
 def run_one(kind, check, show, quiet):
     """Returns 0 ok/fresh, 1 stale or failed, 3 leak guard refused."""
+    if kind == "personal" and brains_conf.is_work_mac():
+        # Index.md is regenerated in place, so a work Mac must not touch the personal brain at all.
+        print("brain-index[personal]: skip: work Mac, personal brain is read-only")
+        return 0
     if not PATHS[kind] or not os.path.isdir(PATHS[kind]):
         if not quiet:
             why = f"{PATHS[kind]} not found" if PATHS[kind] else "no directory configured"

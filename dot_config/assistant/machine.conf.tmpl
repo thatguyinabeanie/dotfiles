@@ -2,6 +2,8 @@
 # Lowercase kebab-case, never the friendly hostname. Read by brain-auto (src/lib/config.ts).
 {{- if eq .WORK_ENVIRONMENT true }}
 MACHINE_ID=work-mac
+# Work Macs treat the personal brain as read-only (12/09/2026): brain-auto writes only to the work brain.
+PERSONAL_BRAIN_READ_ONLY=true
 {{- else }}
 MACHINE_ID=home-mac
 {{- end }}

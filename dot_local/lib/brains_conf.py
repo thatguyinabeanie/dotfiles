@@ -10,6 +10,20 @@ KEYS = ("WORK_BRAIN_DIR", "SHARED_BRAIN_DIR", "BOOTCARD_SPRINT_FILE", "BOOTCARD_
         "LEAK_WORDS", "LEAK_SCAN_SUBDIRS")
 
 
+def is_work_mac():
+    """True on a work Mac. WORK_ENVIRONMENT (env override, used by tests) wins, else the flag chezmoi
+    stores at init. Work Macs treat the personal brain as read-only (12/09/2026): writers call this and skip."""
+    import subprocess
+    w = os.environ.get("WORK_ENVIRONMENT")
+    if not w:
+        try:
+            w = subprocess.run(["/usr/bin/defaults", "read", "com.chezmoi.config", "work_environment"],
+                               capture_output=True, text=True, timeout=10).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            w = ""
+    return w in ("true", "1")
+
+
 def _expand(v):
     home = os.path.expanduser("~")
     if v == "~" or v.startswith("~/"):

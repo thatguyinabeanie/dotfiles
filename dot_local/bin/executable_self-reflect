@@ -59,7 +59,11 @@ notify() {
   osascript -e 'on run argv' -e 'display notification (item 1 of argv) with title "Self-reflection"' -e 'end run' -- "$1" || true
 }
 
-# Work Macs do not keep the personal brain. Stop here so nothing recreates its folder.
+# Work Macs treat the personal brain as read-only: this job writes reflections and Todo.md into it.
+# shellcheck disable=SC1091  # installed by chezmoi
+. "$HOME/.local/lib/brains-conf.sh"
+if is_work_mac; then log "skip: work Mac, personal brain is read-only"; exit 0; fi
+# Stop here when the brain folder is missing, so nothing recreates it.
 [ -d "$VAULT" ] || { log "skip: no brain at ${VAULT}"; exit 0; }
 
 # ls is aliased to eza interactively and jq to jaq; scripts need explicit tools.
