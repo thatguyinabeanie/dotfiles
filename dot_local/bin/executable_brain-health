@@ -11,7 +11,7 @@ Python 3 standard library only; `rich` draws the tables when it is installed, an
 plain-text renderer takes over when it is not (or with --plain, or when piped).
 Runbook: ~/.local/share/brain/assistant/runbooks/Brain Health.md
 Optional local config (${BRAINS_CONF:-~/.config/assistant/brains.conf}, via ~/.local/lib/brains_conf.py):
-WORK_BRAIN_DIR and SHARED_BRAIN_DIR. A brain whose directory is unset is left out of every section.
+WORK_BRAIN_DIR, SHARED_BRAIN_DIR and HISTORY_DIR. A brain whose directory is unset is left out of every section.
 The "Work cards" section checks every file under the vault's work/ folder with the same rules as the
 brain-gate commit hook (~/.local/lib/brain_cards.py), to catch anything that got past it (for example a
 commit made with hooks off). Detail terms come from LEAK_WORDS in the config; without it only that
@@ -876,12 +876,14 @@ def achievement_list(secs, xp):
     else:
         add("weaver", "🕸️", "Weaver of Webs", xp["total"] >= need,
             f"{xp['total']:,} wikilinks" + ("" if xp["total"] >= need else f", needs {need:,}"))
-    hist = os.path.join(WORK, "me/history") if WORK else ""
+    # Folder of era notes, relative to the work brain. HISTORY_DIR in the local config, else the old default.
+    hist_rel = CONF["HISTORY_DIR"] or "me/history"
+    hist = os.path.join(WORK, hist_rel) if WORK else ""
     if hist and os.path.isdir(hist):
         n = sum(1 for f in os.listdir(hist) if f.endswith(".md"))
-        add("historian", "📜", "Historian", True, f"work brain me/history holds {n} notes")
+        add("historian", "📜", "Historian", True, f"work brain {hist_rel} holds {n} notes")
     else:
-        add("historian", "📜", "Historian", False, "no me/history folder in the work brain")
+        add("historian", "📜", "Historian", False, f"no {hist_rel} folder in the work brain")
     left = leftover_worker_panes()
     add("tidy", "🧹", "Tidy Tamer", None if left is None else left == 0,
         "tmux not readable" if left is None else ("no finished worker panes left open" if left == 0 else f"{left} finished worker panes still open"))
@@ -1093,7 +1095,7 @@ the dungeon view (default; --plain or --boring shows the table view above)
                or stale fetch, or uncommitted files; the quest says which). Links: 👻 when orphans reach {T['orphans_warn']},
                🕸️ below that, 💤 when the last commit is over {T['asleep_days']} days old.
   Quests       one per ⚠️ or ❌ row, fails first, plus the top 2 open "What matters first" items from Todo.md.
-  Badges       🕸️ Weaver of Webs at {T['weaver_links']:,} links, 📜 Historian if me/history exists in the work brain,
+  Badges       🕸️ Weaver of Webs at {T['weaver_links']:,} links, 📜 Historian if the HISTORY_DIR folder (default me/history) exists in the work brain,
                🧹 Tidy Tamer with no worker pane titled "... · ✅ done", 🔗 Chain Mender with 0 broken links,
                🐲 Gremlin Slayer with no failing jobs, 📚 Librarian at {T['librarian_notes']:,} notes, 💾 Backup Bard when the
                last backup attempt is ✅. Unknown data shows "unknown", never an earned badge.

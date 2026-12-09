@@ -34,7 +34,7 @@ Personal brain rules (it is read by agents on every Mac, so it must hold no work
 
 Local config: ${BRAINS_CONF:-~/.config/assistant/brains.conf}, read by ~/.local/lib/brains_conf.py.
 Keys used here: WORK_BRAIN_DIR (unset: the work brain is skipped), LEAK_WORDS and LEAK_SCAN_SUBDIRS
-(space-separated; unset: no extra words, only the default subfolders are scanned).
+(space-separated, folders relative to the work brain; unset: no extra words and no subfolders scanned).
 
 Link rules: wikilinks resolve the way link_lint.py resolves them (by path, or by file name, not by
 alias). A note gets a bare [[Name]] only when its name is unique among every file link_lint sees;
@@ -90,7 +90,7 @@ START = {
         ("Hubs.md", "entry point to the link graph: people, teams, repos, projects, systems"),
         ("Projects.md", "projects and what is in flight"),
         ("Queue.md", "work queue, sequenced by order and dependency"),
-        ("projects/Automation Inventory.md", "every automation, and which ones call Claude"),
+        ("ai-agents/Automation Inventory.md", "every automation, and which ones call Claude"),
         ("machine/README.md", "this machine's setup notes"),
         ("Lexicon.md", "what the team's terms mean"),
         ("runbooks/README.md", "how recurring jobs are run"),
@@ -114,7 +114,9 @@ WORKISH_TITLE = re.compile(r"(?<![\w])(work|jira|prs?|confluence|slack|sprint|ti
 # Extra words the leak guard checks for the personal brain (whole words, any case). They come from
 # the local config, so no work-specific word lives in this file.
 EXTRA_LEAK_WORDS = CONF["LEAK_WORDS"].split()
-LEAK_SCAN_DEFAULT = ("people", "projects", "teams", "systems", "repos")
+# Subfolders of the work brain whose note titles become leak terms. The folder names come from
+# LEAK_SCAN_SUBDIRS in the local config (12/09/2026: the work brain nests them, so no name lives here).
+LEAK_SCAN_DEFAULT = ()
 
 
 # ---- reading notes ---------------------------------------------------------------
