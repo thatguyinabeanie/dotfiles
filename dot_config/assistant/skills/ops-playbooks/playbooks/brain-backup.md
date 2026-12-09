@@ -1,7 +1,7 @@
 ### Brain backup
 
 **You own dumping this conversation into the work brain and committing and pushing it through `brain-backup now`.
-A work Mac has no personal brain.
+On a work Mac the personal brain is read-only, and brain-backup touches only the work brain.
 The procedure itself lives in `~/.claude/skills/brain-sync/SKILL.md`, so do not duplicate it.**
 
 1. Confirm this is a work laptop, since `brain-backup now` only works there and skips with a message elsewhere.

@@ -5,8 +5,10 @@
   `~/.aws/`, and `~/.kube/`.)
 {{- if eq .WORK_ENVIRONMENT true }}
 - Knowledge and standalone markdown (notes, reports, research, designs, drafts) goes into the work
-  brain, filed in an organized way. This Mac has no personal brain: never clone or recreate it.
-  Follow the work brain's own conventions and the `brain-dump` skill's routing rules.
+  brain, filed in an organized way. The personal brain (`~/.local/share/brain`) is also on this Mac,
+  for reading context only: never edit, commit, push, or regenerate anything in it from here. Resume
+  aggregations are computed into the work brain. Follow the work brain's own conventions and the
+  `brain-dump` skill's routing rules.
 {{- else }}
 - Knowledge and standalone markdown (notes, reports, research, designs, drafts) goes into the
   brains, filed in an organized way: work content to the work brain on work machines, personal
@@ -55,8 +57,10 @@
 {{ if eq .WORK_ENVIRONMENT true -}}
 
 - Every agent on this machine keeps the work brain (directory set in
-  `~/.config/assistant/brains.conf`) up to date as it works. It is the only brain on this Mac. Use
-  the `brain-dump` skill for routing rules and for an explicit save pass.
+  `~/.config/assistant/brains.conf`) up to date as it works. It holds all day-to-day work context.
+  The personal brain (`~/.local/share/brain`) is also here, read-only (see Home Directory).
+  Automations on this Mac target only the work brain. Use the `brain-dump` skill for routing rules
+  and for an explicit save pass.
 {{- else -}}
 - Every agent on this machine keeps the brains it can reach up to date as it works: personal brain
   `~/.local/share/brain`, plus the personal work brain (directory set in
@@ -71,11 +75,13 @@
 ## Brains live in their remotes
 
 Decided on December 5, 2026. A brain's remote repository is the real brain, and the local clone is a working
-copy.
+copy. Updated on December 9, 2026: the personal brain is allowed on work Macs, as a read-only clone.
 {{- if eq .WORK_ENVIRONMENT true }}
 
-- This work Mac has only the work brain. The personal brain does not belong here: never clone,
-  recreate, commit or push it. `chezmoi apply` moves a leftover clone to the Trash.
+- The personal brain (`~/.local/share/brain`) is for reading context only on this Mac. Never edit,
+  commit, push, or regenerate anything in it. The brain hooks refuse commits and pushes here. It is
+  pushed from the home Mac only; the work brain is pushed only from work Macs.
+- Work content never goes in the personal brain, and personal content never goes in the work brain.
 {{- else }} This replaces the old rule, which said never to run git in `~/.local/share/brain`.
 
 - Only the home Mac pushes to the personal brain (`~/.local/share/brain`, remote

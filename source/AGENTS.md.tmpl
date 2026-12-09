@@ -9,9 +9,14 @@ organized way. Do not put it in `<repo>/.md-files/`.
 
 - **Standalone** means a markdown file you write on your own or because I asked for one: notes,
   reports, research write-ups, designs, drafts, and similar.
+{{- if .WORK_ENVIRONMENT }}
+- **Work content** goes to the work brain. The personal vault (`~/.local/share/brain`) is also on
+  this Mac, for reading context only: never edit, commit, push, or regenerate anything in it from a
+  work Mac. Resume aggregations are computed into the work brain.
+{{- else }}
 - **Work content** goes to the work brain, on work machines. **Personal content** goes to the
-  personal vault (`~/.local/share/brain`), on home machines. Never put work content in the
-  personal vault.
+  personal vault (`~/.local/share/brain`). Never put work content in the personal vault.
+{{- end }}
 - Follow the target brain's own `README` or `CLAUDE.md` conventions and the `brain-dump` skill's
   routing rules to pick the folder and name.
 - **Throwaway files** (logs, backups, temp output, scripts) go in the session
@@ -28,16 +33,16 @@ Every agent reads the relevant brain before working and updates it after learnin
 
 When I say "you," I mean the collection of brains, not the current session. A session is just an interface to them. "Do you remember…" means: check the brains (and memory) and answer from them, with sources.
 
-- Main brain, personal, home machines only: `~/.local/share/brain`.
+- Main brain, personal: `~/.local/share/brain`. It is on every Mac, work Macs included (as a read-only clone on work Macs since December 9, 2026).
 - There are two brains: the personal vault above, and a second brain that holds work only and exists on work machines only.
 {{- if .WORK_ENVIRONMENT }}
-- This is a work Mac: only the work brain exists here. Never clone or recreate the personal vault. Where this file points into `~/.local/share/brain`, that note is not on this Mac.
+- On this work Mac the work brain holds all day-to-day work context. The personal vault is read-only here, and automations on this Mac target only the work brain.
 {{- end }}
 - Start from the brain's `Index.md` (then `Hubs.md`, `Projects.md`, or `Todo.md`); `README.md` is Obsidian boilerplate, not an index. Never write secrets into a brain.
 - A brain's remote is the real brain. Commit and push brain changes soon after writing them, in
   logically grouped commits with explicit paths. Run `git pull --rebase` before every push. Never
-  force push and never use `--no-verify`. Only the home Mac pushes the personal brain; only a work
-  Mac pushes the work brain. Commit leftover brain changes at session end, even other sessions'.
+  force push and never use `--no-verify`. The work brain is pushed only from work Macs; the personal
+  brain from the home Mac only. Commit leftover brain changes at session end, even other sessions'.
 - To dump a conversation into the brains and push everything: `/brain-sync`.
 - Standalone markdown goes into the brains, per the rule above.
 {{- /*
