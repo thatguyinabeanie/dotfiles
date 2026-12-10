@@ -7,16 +7,16 @@ through the items one at a time.
 
 ## Token budget
 
-- Scripts gather data (zero tokens). Haiku only for the Atlassian MCP call, which scripts cannot make. Never use Opus or Sonnet for gathering.
+- Scripts gather data (zero tokens). Haiku only for the Atlassian MCP fallback if `jira-inbox` fails. Never use Opus or Sonnet for gathering.
 - Never paste raw `gh` or `jq` JSON into this session. Read only the compact outputs below.
 
 ## 1. Gather (parallel, token-lean)
 
 Start all of these in ONE message so they run in parallel:
 
-**a. Jira, one read-only Haiku subagent** (`model: haiku`, name it `[Haiku] attention-sweep jira`). Prompt, verbatim:
+**a. Jira, one Bash call:** `jira-inbox` (read-only, zero tokens, uses the Atlassian CLI `acli`). It prints `KEY | status | in-sprint yes/no | summary` per ticket and a counts line; "in-sprint" is the "in open sprint" signal used in step 4a. If it exits nonzero (stderr says why), fall back to one read-only Haiku subagent (`model: haiku`, name it `[Haiku] attention-sweep jira`) that runs the same two JQL searches through the Atlassian MCP (`getAccessibleAtlassianResources` first, never hardcode the site) and returns the same compact table. Source of the JQL: `~/.local/bin/jira-inbox`.
 
-> Read-only task. Never write to Jira (no comments, edits, or transitions). Call `getAccessibleAtlassianResources` (Atlassian MCP) to get the site; never hardcode it. Run two JQL searches with `searchJiraIssuesUsingJql`, each with `responseFields` limited to `key`, `fields.summary`, `fields.status.name`: (1) `assignee = currentUser() AND sprint in openSprints()`; (2) `assignee = currentUser() AND statusCategory != Done AND updated >= -21d`. Return ONLY a compact table with the columns `KEY | status | in open sprint (yes/no) | summary (max 60 chars)`, one row per distinct ticket (yes when it appeared in query 1). No descriptions, avatars, or other text.
+To read recent comments on one ticket, use `acli jira workitem comment list --key <KEY> --order=-created --limit 3 --json`. It returns author and body but no dates (about 3.5 KB for 4 comments); the table view is about 21 KB, so use `--json`. `acli confluence` has no search, so Confluence stays on the MCP.
 
 **b. PRs, three parallel Bash calls** (read-only, about 17 seconds for `mine`):
 - Get the org with `gh api user/orgs --jq '.[].login'`. If there is more than one, ask me which. Pass it as `PR_INBOX_OWNER=<org>`.
@@ -27,6 +27,13 @@ Start all of these in ONE message so they run in parallel:
 **c. Agent panes:** `claude-pane-digest` (compact block per non-shell pane, with `[ASKING]` and `[PERMISSION]` flags). Use `--only-asking` for a shorter view.
 
 **d. Priorities:** read `Priorities.md` in the work brain (`WORK_BRAIN_DIR` in `~/.config/assistant/brains.conf`). It is small, so read it directly.
+
+**e. Slack, one read-only Haiku subagent** (`model: haiku`, name it `[Haiku] attention-sweep slack`; Slack is reachable only through the Slack MCP, so a script cannot do this). It reads, and posts nothing:
+- The deploy channel `#notifications-prod` (private; find its id with `slack_search_channels`, `channel_types=public_channel,private_channel`). Read the latest 10 messages with `response_format=detailed`, because `concise` returns empty bot bodies. Report my own deploys (success, failure, warnings such as a failed sourcemap upload), and any failed or rolled-back deploy by others that touches repos I have open PRs in.
+- Direct messages and mentions addressed to me since the cutoff (default: today 00:00 local): `slack_search_public_and_private` with `to:me` and `after:<cutoff>`, `include_bots=true`.
+- It returns a compact list (channel, who, one line, link). It never pastes raw channel text.
+
+Known limits (verified 12/10/2026): the Slack MCP has no unread-count tool, and a search for messages from the GitHub app did not find its DM. The GitHub app DM mostly repeats events that `pr-inbox` already shows (review requested, replied, approved, new PR), so verify those against GitHub with `gh pr view`. When I paste a screenshot of Slack, read it and verify the items it shows against GitHub before presenting them.
 
 ## Fallback: manual gh commands
 
@@ -112,3 +119,5 @@ Do this only for items I am about to discuss, not for every item. Search transcr
 - `pr-inbox` may not be installed yet on a machine. Run `chezmoi apply ~/.local/bin/pr-inbox` (targeted), not a full apply.
 - `pr-inbox mine` takes about 17 seconds. Start it in the same message as the other gathering calls.
 - The pane digest drops status-bar lines and trims to 160 characters, so it can hide detail. Read the pane directly before answering for an item.
+- `slack_read_channel` with `response_format=concise` shows empty bodies for bot posts (deploy notices). Use `detailed`.
+- A PR can already be merged or approved by the time a Slack notice about it is read. Check its live state with `gh pr view` before presenting it as pending.

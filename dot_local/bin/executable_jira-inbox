@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Read-only list of my open Jira tickets via the Atlassian CLI (acli), zero tokens.
+
+Output: one line per ticket: KEY | status | in-sprint yes/no | summary (80 chars),
+then a counts line. On acli failure: one line on stderr, exit 1.
+The Jira site comes from acli's own login, so nothing is hardcoded here.
+"""
+import csv
+import io
+import subprocess
+import sys
+
+# Query 1 marks sprint membership; query 2 is the wider open-work list.
+SPRINT_JQL = "assignee = currentUser() AND sprint in openSprints()"
+OPEN_JQL = "assignee = currentUser() AND statusCategory != Done AND updated >= -21d"
+
+
+def fail(msg):
+    print(f"jira-inbox: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def search(jql):
+    # CSV is the smallest format acli offers (about 2 KB vs 12 KB table, 30 KB json).
+    # --paginate because the default limit would silently truncate.
+    cmd = ["acli", "jira", "workitem", "search", "--jql", jql,
+           "--fields", "key,status,summary", "--csv", "--paginate"]
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+    except FileNotFoundError:
+        fail("acli not found on PATH")
+    except subprocess.TimeoutExpired:
+        fail("acli timed out")
+    if p.returncode != 0:
+        first = (p.stderr.strip() or p.stdout.strip() or "no output").splitlines()[0]
+        fail(f"acli failed (exit {p.returncode}): {first}")
+    rows = list(csv.reader(io.StringIO(p.stdout)))
+    if not rows or [h.strip().lower() for h in rows[0]] != ["key", "status", "summary"]:
+        fail("unexpected acli output (header is not Key,Status,Summary)")
+    return [r for r in rows[1:] if len(r) == 3]
+
+
+def clean(text, width):
+    text = " ".join(text.split())
+    return text if len(text) <= width else text[: width - 3] + "..."
+
+
+def main():
+    sprint_rows = search(SPRINT_JQL)
+    sprint = {r[0] for r in sprint_rows}
+    seen = {}
+    # Sprint tickets first, so they stay in the list even if the 21-day query misses them.
+    for r in sprint_rows + search(OPEN_JQL):
+        seen.setdefault(r[0], r)
+    for key, status, summary in seen.values():
+        flag = "yes" if key in sprint else "no"
+        print(f"{key} | {clean(status, 30)} | {flag} | {clean(summary, 80)}")
+    print(f"total {len(seen)} | in-sprint {len(sprint)}")
+
+
+if __name__ == "__main__":
+    main()
