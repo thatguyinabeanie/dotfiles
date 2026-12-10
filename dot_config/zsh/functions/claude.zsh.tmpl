@@ -1,4 +1,4 @@
-# Claude Code helpers: brain (open the Obsidian vault in Claude), ccr (PR code review in a worktree), and cct (start work on a Jira ticket).
+# Claude Code helpers: brain (open the Obsidian vault in Claude), ccr (PR code review in a worktree), cct (start work on a Jira ticket), and ccrt (triage a ticket's PRs and start reviews).
 {{- if lookPath "claude" }}
 # 🧠 brain - Open Obsidian vault in Claude Code
 # Type `brain` from anywhere to cd into the vault and launch Claude Code
@@ -237,6 +237,56 @@ Start work on Jira ticket $key. Gather context first. This pass is read-only: do
 Report a short summary at the top, then the status, a table of PRs and branches, past work, and suggested next steps labeled "for me to decide".
 
 $closing
+EOF
+)
+  claude "$prompt"
+}
+
+# Triage a Jira ticket for code review: find its open PRs, pick the ones that need my review, and
+# start one normal review per PR through the Raycast launcher (a window each in the review tmux session).
+# Usage: ccrt <ticket-url|key|number> [low|medium|high|xhigh|max]   (effort defaults to medium)
+ccrt() {
+  local effort="${2:-medium}"
+  if [ -z "${1-}" ]; then
+    echo "❌ Usage: ccrt <ticket-url|key|number> [low|medium|high|xhigh|max]"
+    return 1
+  fi
+  case "$effort" in
+    low|medium|high|xhigh|max) ;;
+    *)
+      echo "❌ Unknown effort '$effort' (use low, medium, high, xhigh, or max)"
+      return 1
+      ;;
+  esac
+  command -v claude >/dev/null 2>&1 || { echo "❌ 'claude' not found in PATH"; return 1; }
+  command -v gh >/dev/null 2>&1 || { echo "❌ 'gh' not found in PATH"; return 1; }
+  command -v claude-ticket >/dev/null 2>&1 || { echo "❌ 'claude-ticket' not found in PATH"; return 1; }
+
+  local key
+  key=$(claude-ticket key "$1") || return 1
+  cd ~/source || return $?
+
+  local launcher="$HOME/.local/share/raycast-scripts/review-pr.sh"
+  # A dry run must never start real reviews, so the launcher call carries the flag along.
+  local dryrun=""
+  [[ -n "${CLAUDE_NAME_DRYRUN-}" ]] && dryrun="CLAUDE_NAME_DRYRUN=$CLAUDE_NAME_DRYRUN "
+
+  local prompt
+  prompt=$(cat <<EOF
+Triage Jira ticket $key for code review at effort $effort, then start the reviews. Apart from starting reviews, this is read-only: do not comment on, edit, or transition the ticket, and do not post anything on GitHub yourself.
+
+1. Ticket: read it with the Atlassian MCP (getJiraIssue; get cloudId from getAccessibleAtlassianResources). Get the summary, status, description, linked issues, and any development info it exposes (linked PRs or branches). If the MCP fails, fall back to acli (check command -v acli) and say why.
+
+2. PRs: list candidates with gh search prs "$key" --state open --json repository,number,title,url,author,isDraft (no --owner), plus any open PRs the ticket itself links. Get my login with gh api user --jq .login.
+
+3. For each candidate, run gh pr view <url> --json author,isDraft,reviewRequests,reviews,commits,headRefOid. A PR needs my review when ALL of these hold: it is open, it is not a draft, it is not authored by me, AND either (a) I am in reviewRequests (directly; also note team requests), or (b) I have reviewed it before and there are commits after my latest review's submittedAt.
+
+4. Print a table of every candidate with the PR, author, verdict (review or skip), and the reason. If none need review, say so and stop.
+
+5. For each PR that needs review, run this, one at a time, and report each one-line output: ${dryrun}REVIEW_NO_FOCUS=1 $launcher <PR url> $effort
+Each run opens its own window in the review tmux session and runs the normal review flow, which leaves one pending GitHub review per PR.
+
+6. Finish with a summary: which reviews started, which were already running, and which PRs were skipped and why.
 EOF
 )
   claude "$prompt"
