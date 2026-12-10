@@ -18,8 +18,9 @@
         args = ["--ff-only"]
 {{- end }}
 
-{{- if ne .WORK_ENVIRONMENT true }}
-# brain: the personal brain repo (formerly "obsidian"). Not synced to the work Mac.
+# brain: the personal brain repo (formerly "obsidian"). Cloned on every machine. On a work Mac it is
+# a read-only clone (decided 12/09/2026): the vault git hooks refuse commits and pushes there, and the
+# Claude deny rule blocks agent edits. Agents read it for context only.
 # --ff-only so a pull can never merge over local commits.
 [".local/share/brain"]
     type = "git-repo"
@@ -27,4 +28,3 @@
     refreshPeriod = "168h"
     [".local/share/brain".pull]
         args = ["--ff-only"]
-{{- end }}

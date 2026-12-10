@@ -39,7 +39,12 @@
 {{-   $permissions = . -}}
 {{- end -}}
 {{- $_ := set $permissions "allow" $.claude_permissions.allow -}}
-{{- $_ = set $permissions "deny" $.claude_permissions.deny -}}
+{{- /* Work Macs hold the personal brain as a read-only clone (12/09/2026): agents may read it, never write. */ -}}
+{{- $deny := $.claude_permissions.deny -}}
+{{- if eq $.WORK_ENVIRONMENT true -}}
+{{-   $deny = concat $deny (list "Edit(~/.local/share/brain/**)") -}}
+{{- end -}}
+{{- $_ = set $permissions "deny" $deny -}}
 {{- $_ = set $permissions "ask" $.claude_permissions.ask -}}
 {{- $addDirs := list -}}
 {{- with index $permissions "additionalDirectories" -}}
