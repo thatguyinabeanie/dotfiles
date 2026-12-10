@@ -165,8 +165,7 @@ function TmuxWindowStrategy:start(task)
   end
 
   -- ── window name ───────────────────────────────────────────────────────────
-  self.window_name = self.opts.window_name
-    or ("ov:" .. task.name:gsub("[^%w%-_]", "-"):sub(1, 25))
+  self.window_name = self.opts.window_name or ("ov:" .. task.name:gsub("[^%w%-_]", "-"):sub(1, 25))
 
   -- ── temp files ────────────────────────────────────────────────────────────
   self._exit_file = vim.fn.tempname()
@@ -219,10 +218,7 @@ function TmuxWindowStrategy:start(task)
 
   local result = vim.fn.system(tmux_args)
   if vim.v.shell_error ~= 0 then
-    vim.notify(
-      string.format("[overseer] tmux_window: failed to open window:\n%s", result),
-      vim.log.levels.ERROR
-    )
+    vim.notify(string.format("[overseer] tmux_window: failed to open window:\n%s", result), vim.log.levels.ERROR)
     task:on_exit(1)
     return
   end
@@ -235,12 +231,7 @@ function TmuxWindowStrategy:start(task)
   self:_refresh_buffer()
 
   vim.notify(
-    string.format(
-      "[overseer] '%s' → tmux window '%s' (pane %s)",
-      task.name,
-      self.window_name,
-      self.pane_id
-    ),
+    string.format("[overseer] '%s' → tmux window '%s' (pane %s)", task.name, self.window_name, self.pane_id),
     vim.log.levels.INFO
   )
 
