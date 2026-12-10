@@ -24,17 +24,6 @@ GitHub search cannot see a pending review on someone else's PR, which is why the
 
 Needs `MB_SLACK_USER_ID` in `~/.config/morning-brief/env`. A guard hook blocks any other Slack target.
 
-## pending-review-watch (work Mac)
-
-| Command | What it does |
-|---------|--------------|
-| `pending-review-watch status` | Window, last DM, ignored list, pending count |
-| `pending-review-watch tick --dry-run` | Print the DM it would send now |
-| `pending-review-watch ignore <url>` | Stop the nudges for one pending review |
-| `pending-review-watch unignore <url>` | Resume them |
-
-launchd runs `tick` every 5 minutes. Settings live under `pending_review_watch` in `.chezmoidata/automations.yaml`.
-
 ## tech-radar (work Mac)
 
 | Command | What it does |

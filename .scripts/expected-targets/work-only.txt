@@ -1,5 +1,4 @@
 .chezmoiscripts/macos/953-load-brain-secret-scan.sh
-.chezmoiscripts/macos/957-load-pending-review-watch.sh
 .chezmoiscripts/macos/958-load-morning-brief.sh
 .chezmoiscripts/macos/959-load-tech-radar.sh
 .claude/skills/jira-epic-breakdown
@@ -19,7 +18,6 @@
 .config/tmuxinator/dash.yml
 .local/bin/brain-backup
 .local/bin/habits-collect
-.local/bin/pending-review-watch
 .local/bin/remind
 .local/bin/reminders-notify
 .local/bin/reminders-tick
@@ -29,7 +27,6 @@
 Library/LaunchAgents/com.user.brain-backup.plist
 Library/LaunchAgents/com.user.brain-secret-scan.plist
 Library/LaunchAgents/com.user.morning-brief.plist
-Library/LaunchAgents/com.user.pending-review-watch.plist
 Library/LaunchAgents/com.user.reminders-tick.plist
 Library/LaunchAgents/com.user.tech-radar.plist
 source/civisrc

@@ -26,7 +26,7 @@
 #      MCP tool (same page). In print mode a call that needs approval and is not allowed is denied (headless.md,
 #      "Auto-approve tools"), so the allow list below is the whole grant.
 #
-# Test hooks (like PRW_* in pending-review-watch): TR_OUTPUT_FILE (a file used as Claude's output; with --dry-run the
+# Test hooks: TR_OUTPUT_FILE (a file used as Claude's output; with --dry-run the
 # NEWS in it is parsed and the DM printed; without it the claude call is skipped), TR_BRAIN_DIR (replaces
 # WORK_BRAIN_DIR), TR_SLACK_DM (replaces slack-self-dm), TR_CLAUDE (replaces the claude command).
 # Vacation flag and state: ${XDG_STATE_HOME:-~/.local/state}/assistant (the same flag the brief and brain-backup use).
