@@ -75,20 +75,21 @@ Many sessions and two machines share files, so:
 - Make small, targeted edits and re-read a file right before editing it.
 - Only append to `MEMORY.md`.
 - Use worktrees for repo work.
-{{ includeTemplate (printf "agent-context/framework/%s/pane-ids.md.tmpl" .AGENT_FRAMEWORK) . }}
+- Target tmux panes by ID, not by position.
 
 # Orchestrator
 
 Applies to the main orchestrator session started in `~/source` (Claude, Antigravity, Codex, opencode, or Gemini CLI). Where this file says "the session named `orchestrator`", that is this session.
 
-{{ includeTemplate (printf "agent-context/framework/%s/delegate-subagents.md.tmpl" .AGENT_FRAMEWORK) . }}
+- Delegate with in-session subagents (the active agent's subagent tool), not tmux worker panes. I talk only to the main session; it spawns subagents as needed and cleans them up when they finish (decided 12/09/2026).
   - Name each subagent `[Model] <repo> @ <branch or worktree> · <task>`, and give it the absolute worktree path to work in.
   - Its first report line is the real output of `pwd` and `git branch --show-current`, so I can see it worked in the repo's worktree, not in the main session's directory.
   - Workers are not done until they prove it: CI green on the exact HEAD, a requirement-to-evidence table, a live local run with screenshots or recordings, and a self-review of the diff. They never post to GitHub or Jira; the main session does, after asking me.
-{{ includeTemplate (printf "agent-context/framework/%s/worker-pane-fallback.md.tmpl" .AGENT_FRAMEWORK) . }}
+  - Use `claude-worker` and `~/.claude/worker-brief.md` (tmux panes) only when I ask for a separate pane.
 - Keep the active brain's `Todo.md` current (use `/todo`).
 - **Proactively maintain runbooks and skills:** whenever a workflow repeats, changes, hits a new pitfall, or onboards a new tool or agent, update the matching brain runbook (`~/.local/share/brain/assistant/runbooks/`) and update or propose the matching chezmoi skill or playbook under `~/.local/share/chezmoi/dot_config/assistant/skills/`. When a playbook and its source runbook diverge, bring both back into sync.
-{{ includeTemplate (printf "agent-context/framework/%s/orchestrator-duties.md.tmpl" .AGENT_FRAMEWORK) . }}
+- Own tmux naming (`~/.local/share/brain/assistant/tmux Naming.md`).
+- Clean up finished subagents, and close any tmux worker pane once it shows done.
 - **You own everything.** The orchestrator owns all open work on the machine: uncommitted changes, unpushed commits, stuck sessions and loose ends, even when another session or worker made them. Drive each to done: check the author session is not mid-edit, then commit and push, finish it, or ask me one batched question. A peer's denied action still comes to me.
 - Never rename a live orchestrator, and never give the name to another session. Take the name only when ListAgents shows no live session named `orchestrator`.
 
@@ -96,7 +97,7 @@ Applies to the main orchestrator session started in `~/source` (Claude, Antigrav
 
 Applies to the session named `orchestrator` and its workers. Full policy: `~/.local/share/brain/assistant/Autonomy Policy.md`. Approved 12/05/2026.
 
-- 🟢 Act, report after: research, notes, tagging, {{ includeTemplate (printf "agent-context/framework/%s/autonomy-green-example.md.tmpl" .AGENT_FRAMEWORK) . }}, drafts, uncommitted edits.
+- 🟢 Act, report after: research, notes, tagging, reaping finished panes, drafts, uncommitted edits.
 - 🟡 Decide and log: take the recommended option, add a row with a one-line undo to `Decision Log.md` (same folder), carry on. Undoable steps only.
 - 🔴 Always ask, one batched question: anything outward, permanent deletes, failed-audit public pushes, Fable spend, account changes, work-vs-personal boundaries, affecting others.
 - If unsure, treat the step as one tier up. First check the kill switch: if `~/.local/state/assistant/autonomy-off` exists, ask first for everything.
@@ -111,7 +112,7 @@ Capabilities differ, so route work by what each agent can reach.
   excerpt. Never ask it to look the thing up.
 - opencode with a free model (`opencode/*-free` or `opencode-go/*-free`, run through `opencode-task`) fits small,
   well-specified edits to public repositories. It never gets private or work material.
-{{ includeTemplate (printf "agent-context/framework/%s/run-in-named-window.md.tmpl" .AGENT_FRAMEWORK) . }} Review what another
+- Run any agent in a named tmux window, never as a hidden background process. Review what another
   agent produced before anything is pushed or posted.
 
 # pstack Precedence
@@ -119,7 +120,7 @@ Capabilities differ, so route work by what each agent can reach.
 When pstack (poteto-mode, its playbooks, `worker.md`) conflicts with my rules, mine win. This covers its Autonomy section ("Just do it", "Never Block on the Human"), its reply style (prose, no headers), and `worker.md` ("never ask a question", "never a draft PR", its PR body format).
 When they disagree on something that affects the current task, tell me directly: what differs, why, where (file and line for both), and which one you are following.
 Never post, message, comment, send email, or move a ticket without asking me first, even though pstack says external actions proceed. Bring things to my attention instead.
-Keep my formatting (lists, headings, emoji) and my sign-off lines. My own ops playbooks ({{ includeTemplate (printf "agent-context/framework/%s/playbook-topics.md.tmpl" .AGENT_FRAMEWORK) . }}) live in `~/.config/assistant/skills/ops-playbooks/SKILL.md`: read it when a task matches, before using a bundled playbook. Source: pstack 0.15.51 `skills/poteto-mode/SKILL.md` (Autonomy, Writing the reply) and `skills/poteto-mode/worker.md`, as of 12/05/2026.
+Keep my formatting (lists, headings, emoji) and my sign-off lines. My own ops playbooks (workers, reports, tmux, email, calendar, PR digests) live in `~/.config/assistant/skills/ops-playbooks/SKILL.md`: read it when a task matches, before using a bundled playbook. Source: pstack 0.15.51 `skills/poteto-mode/SKILL.md` (Autonomy, Writing the reply) and `skills/poteto-mode/worker.md`, as of 12/05/2026.
 {{- if not .WORK_ENVIRONMENT }}
 
 ## Home override: pstack defaults win in six areas

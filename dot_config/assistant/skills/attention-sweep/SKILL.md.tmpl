@@ -24,7 +24,7 @@ To read recent comments on one ticket, use `acli jira workitem comment list --ke
 - Together they cover: ready to merge, waiting on me (changes requested, new comment since my last update, unresolved review threads), waiting on reviewers, my pending reviews, and PRs needing my review.
 - If `command -v pr-inbox` is empty, run `chezmoi apply ~/.local/bin/pr-inbox` (a targeted apply, not a full apply), or use the Fallback section.
 
-{{ includeTemplate (printf "agent-context/framework/%s/pane-digest-source.md.tmpl" .AGENT_FRAMEWORK) . }}
+**c. Agent panes:** `claude-pane-digest` (compact block per non-shell pane, with `[ASKING]` and `[PERMISSION]` flags). Use `--only-asking` for a shorter view.
 
 **d. Priorities:** read `Priorities.md` in the work brain (`WORK_BRAIN_DIR` in `~/.config/assistant/brains.conf`). It is small, so read it directly.
 
@@ -56,7 +56,8 @@ Use only if `pr-inbox` is unavailable. Get my login with `gh api user --jq .logi
 Do this only for items I am about to discuss, not for every item. Search transcripts lazily.
 
 - **Live sessions:**
-{{ includeTemplate (printf "agent-context/framework/%s/live-session-lookup.md.tmpl" .AGENT_FRAMEWORK) . }}
+  1. Match the `claude-pane-digest` output from step 1 by ticket key, PR number, branch, or worktree path.
+  2. For a match, read more only when needed: `tmux capture-pane -p -t <pane> -S -60`. A title that says done can still be waiting on a decision, so trust the `[ASKING]` flag and the screen lines, not the title.
 - **Past or inactive sessions:**
   1. Search transcripts: `cd ~/.claude/projects && grep -l -s -- "<key or PR#>" ./*/*.jsonl`. The path must start with `./` because folder names start with `-` and grep would read them as options.
   2. Most hits only mention the key in passing (sweeps, orchestrators). Keep only sessions that did real work: many hits, a worktree named for the ticket, PRs opened, or evals run.
@@ -65,7 +66,8 @@ Do this only for items I am about to discuss, not for every item. Search transcr
 
 ## 4. Stuck agents
 
-{{ includeTemplate (printf "agent-context/framework/%s/needs-you-signal.md.tmpl" .AGENT_FRAMEWORK) . }}
+- Start with `agent-status list`: it lists tmux windows whose agent set a status (hooks and workers set it); take `needs-you` and `permission` first, then `blocked`. The digest is the fallback for panes with no status.
+- Panes flagged `[ASKING]` or `[PERMISSION]` in the digest show a question, a menu, or a permission prompt.
 - Never approve a permission prompt for me. Show what it wants and tell me which key to press in that pane.
 
 ## 4a. Judge priority
@@ -79,7 +81,12 @@ Do this only for items I am about to discuss, not for every item. Search transcr
 
 1. Show one short grouped list: needs you now (P0 and P1 first), probably low priority, waiting on others, done. Put the owning session next to each item. Name parked items in one line.
 2. Then take one item at a time: show the item and its context, give lettered options with a recommendation, ask one question, and wait.
-{{ includeTemplate (printf "agent-context/framework/%s/relay-answer.md.tmpl" .AGENT_FRAMEWORK) . }}
+3. Relay my answer to the owning session by pane id:
+   - `tmux send-keys -t <pane> -l "<message>"`
+   - a short sleep
+   - `tmux send-keys -t <pane> Enter`
+   - confirm it landed with `tmux capture-pane -p -t <pane> -S -20`
+4. If only an inactive session exists, offer to resume it in a tmux window.
 
 ## 6. Chrome
 
@@ -108,10 +115,10 @@ Do this only for items I am about to discuss, not for every item. Search transcr
 - `gh --jq` has no `--arg`. Pipe to `jq` instead.
 - `gh search prs` returns only 30 results unless you pass `--limit`, and it is not sorted by recency. Always pass `--limit`, and say so when a count equals the limit.
 - Keyword hits in transcripts are noisy. Check for real work before naming a session as the owner.
-{{ includeTemplate (printf "agent-context/framework/%s/title-done-caveat.md.tmpl" .AGENT_FRAMEWORK) . }}
+- A pane title of "done" does not mean there is no pending question. Read the screen.
 - In zsh, `echo "$json" | jq` corrupts JSON that contains `\n` escapes (jq fails with control-character errors). Use `printf '%s' "$json" | jq` or write to a file.
 - `pr-inbox` may not be installed yet on a machine. Run `chezmoi apply ~/.local/bin/pr-inbox` (targeted), not a full apply.
 - `pr-inbox mine` takes about 17 seconds. Start it in the same message as the other gathering calls.
-{{ includeTemplate (printf "agent-context/framework/%s/digest-limits.md.tmpl" .AGENT_FRAMEWORK) . }}
+- The pane digest drops status-bar lines and trims to 160 characters, so it can hide detail. Read the pane directly before answering for an item.
 - `slack_read_channel` with `response_format=concise` shows empty bodies for bot posts (deploy notices). Use `detailed`.
 - A PR can already be merged or approved by the time a Slack notice about it is read. Check its live state with `gh pr view` before presenting it as pending.

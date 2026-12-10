@@ -15,10 +15,14 @@
 - Build for the systems I actually use now (currently macOS only), and generalize later when a real
   need shows up. Keep things simple enough that generalizing later stays easy, but don't build
   translation layers or cross-platform support ahead of time.
-- When debugging a configuration error, consult the official schema first, then fix any stale related docs before editing the config file.
-- Fortify plans with empirical checks first: before finalizing a plan or editing configs or tooling, test assumptions against the live system (CLI flags, version quirks, runtime state), not just static files or docs.
-- Prove live behavior in every plan: every plan includes an executable behavioral verification step that you run after applying changes (for example, {{ includeTemplate
-(printf "agent-context/framework/%s/verify-example.md.tmpl" .AGENT_FRAMEWORK) . }}), rather than handing runtime checks to me.
+- When debugging a configuration error, consult the official schema first, then fix any stale related
+  docs before editing the config file.
+- Fortify plans with empirical checks first: before finalizing a plan or editing configs or tooling,
+  test assumptions against the live system (CLI flags, version quirks, runtime state), not just
+  static files or docs.
+- Prove live behavior in every plan: every plan includes an executable behavioral verification step
+  that you run after applying changes (for example, spawning fresh agent sessions in tmux to inspect
+  real turn-0 state), rather than handing runtime checks to me.
 
 ## Citing Sources in Docs
 

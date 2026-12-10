@@ -14,9 +14,6 @@
 
 INTERACTIVE: false
 SHELL: "zsh"
-# Which terminal multiplexer or agent host the agent-facing context describes: "tmux" or "herdr".
-# Fragments live in .chezmoitemplates/agent-context/framework/<name>/.
-AGENT_FRAMEWORK: "tmux"
 MANAGE_BREW_SERVICES: "true"
 SUDO_TOUCHID: "true"
 
