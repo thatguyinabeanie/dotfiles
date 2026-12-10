@@ -245,8 +245,8 @@ Notes:
 
 **Raycast: "Review PR with Claude"** (`~/.local/share/raycast-scripts/review-pr.sh`)
 
-- Paste a PR URL, pick an effort, and `ccr` runs in a new `orchestrator` tmux window
-  (`review-<repo>-<n>`).
+- Paste a PR URL, pick an effort, and `ccr` runs in a new window of the `review` tmux session
+  (`<repo>-<n>`).
 - One-time setup: Raycast → Settings → Extensions → Script Commands → Add Script Directory →
   `~/.local/share/raycast-scripts`.
 

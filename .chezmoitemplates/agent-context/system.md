@@ -24,6 +24,8 @@
   key, plus `brain` (work brain upkeep), `tooling` (agent and dev-environment
   setup) and `side` (other repos with no ticket). The `orchestrator` session holds the hub windows, and
   spawn scripts start new workers there; move a worker to its group's session once it is running.
+- Code reviews (PRs, branches, diffs) run in the `review` tmux session, not a ticket session. Create it
+  with `tmux new-session -d -s review -c ~/source` if it does not exist.
 - Repo work, and files a skill or plugin writes to its own location, stay inside the repo under
   `~/source/`.
 

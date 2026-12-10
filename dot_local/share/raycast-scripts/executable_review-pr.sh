@@ -23,7 +23,7 @@ export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:$P
 
 url="${1:-}"
 effort="${2:-medium}"
-session="orchestrator"
+session="review"
 
 # Messages are shown as the Raycast HUD, so keep each to one short line.
 if [[ ! "$url" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+) ]]; then
@@ -51,7 +51,7 @@ if ! tmux has-session -t "$session" 2>/dev/null; then
   tmux new-session -d -s "$session" -c "$HOME/source"
 fi
 
-name="review-$repo-$number"
+name="$repo-$number"
 if tmux list-windows -t "$session" -F '#{window_name}' | grep -Fxq "$name"; then
   echo "Already running: $session:$name"
   exit 0
