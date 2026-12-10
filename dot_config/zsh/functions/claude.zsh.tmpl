@@ -1,4 +1,4 @@
-# Claude Code helpers: brain (open the Obsidian vault in Claude), ccr (PR code review in a worktree), cct (start work on a Jira ticket), and ccrt (triage a ticket's PRs and start reviews).
+# Claude Code helpers: brain (open the Obsidian vault in Claude), ccr (PR code review in a worktree), cct (start work on a Jira ticket), and ccrt (triage a ticket's PRs and start reviews). The Raycast "Start Claude" command launches them in tmux.
 {{- if lookPath "claude" }}
 # 🧠 brain - Open Obsidian vault in Claude Code
 # Type `brain` from anywhere to cd into the vault and launch Claude Code
@@ -79,12 +79,18 @@ claude() {
 
 # Code review a PR's branch: hop to (or create) its worktree, then start Claude with a
 # prompt that reviews the PR and leaves ONE pending (unsubmitted) GitHub review.
-# Usage: ccr <branch|pr-url> [low|medium|high|xhigh|max]   (effort defaults to medium)
+# Usage: ccr <branch|pr-url> [low|medium|high|xhigh|max] [notes...]   (effort defaults to medium)
+# Notes are added to the end of the review prompt as extra instructions.
 # A PR URL is resolved to its clone under ~/source/<repo>, so it works from any directory.
 ccr() {
-  local branch="${1-}" effort="${2:-medium}"
+  local branch="${1-}" effort="${2:-medium}" notes=""
+  # Everything after the effort is free-text notes; the guard keeps shift from failing on short calls.
+  if [ $# -gt 2 ]; then
+    shift 2
+    notes="$*"
+  fi
   if [ -z "$branch" ]; then
-    echo "❌ Usage: ccr <branch|pr-url> [low|medium|high|xhigh|max]"
+    echo "❌ Usage: ccr <branch|pr-url> [low|medium|high|xhigh|max] [notes...]"
     return 1
   fi
   case "$effort" in
@@ -181,6 +187,9 @@ Use \`\`\`suggestion blocks for concrete code changes. End the review body with 
 Finish by printing the PR URL ($pr_url) so I can open it and submit the review myself.
 EOF
 )
+  if [ -n "$notes" ]; then
+    prompt+=$'\n\n'"Extra notes from me: $notes"
+  fi
   claude "$prompt"
 }
 
@@ -244,11 +253,16 @@ EOF
 
 # Triage a Jira ticket for code review: find its open PRs, pick the ones that need my review, and
 # start one normal review per PR through the Raycast launcher (a window each in the review tmux session).
-# Usage: ccrt <ticket-url|key|number> [low|medium|high|xhigh|max]   (effort defaults to medium)
+# Usage: ccrt <ticket-url|key|number> [low|medium|high|xhigh|max] [notes...]   (effort defaults to medium)
+# Notes are added to the triage prompt only; they are not passed on to the per-PR reviews.
 ccrt() {
-  local effort="${2:-medium}"
-  if [ -z "${1-}" ]; then
-    echo "❌ Usage: ccrt <ticket-url|key|number> [low|medium|high|xhigh|max]"
+  local ticket="${1-}" effort="${2:-medium}" notes=""
+  if [ $# -gt 2 ]; then
+    shift 2
+    notes="$*"
+  fi
+  if [ -z "$ticket" ]; then
+    echo "❌ Usage: ccrt <ticket-url|key|number> [low|medium|high|xhigh|max] [notes...]"
     return 1
   fi
   case "$effort" in
@@ -263,10 +277,10 @@ ccrt() {
   command -v claude-ticket >/dev/null 2>&1 || { echo "❌ 'claude-ticket' not found in PATH"; return 1; }
 
   local key
-  key=$(claude-ticket key "$1") || return 1
+  key=$(claude-ticket key "$ticket") || return 1
   cd ~/source || return $?
 
-  local launcher="$HOME/.local/share/raycast-scripts/review-pr.sh"
+  local launcher="$HOME/.local/share/raycast-scripts/start-claude.sh"
   # A dry run must never start real reviews, so the launcher call carries the flag along.
   local dryrun=""
   [[ -n "${CLAUDE_NAME_DRYRUN-}" ]] && dryrun="CLAUDE_NAME_DRYRUN=$CLAUDE_NAME_DRYRUN "
@@ -283,11 +297,14 @@ Triage Jira ticket $key for code review at effort $effort, then start the review
 
 4. Print a table of every candidate with the PR, author, verdict (review or skip), and the reason. If none need review, say so and stop.
 
-5. For each PR that needs review, run this, one at a time, and report each one-line output: ${dryrun}REVIEW_NO_FOCUS=1 $launcher <PR url> $effort
+5. For each PR that needs review, run this, one at a time, and report each one-line output: ${dryrun}START_CLAUDE_NO_FOCUS=1 $launcher <PR url> review-$effort
 Each run opens its own window in the review tmux session and runs the normal review flow, which leaves one pending GitHub review per PR.
 
 6. Finish with a summary: which reviews started, which were already running, and which PRs were skipped and why.
 EOF
 )
+  if [ -n "$notes" ]; then
+    prompt+=$'\n\n'"Extra notes from me: $notes"
+  fi
   claude "$prompt"
 }

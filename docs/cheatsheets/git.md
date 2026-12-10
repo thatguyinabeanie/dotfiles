@@ -237,31 +237,34 @@ Notes:
 | `gwtl` | `git worktree list` |
 | `gwtlv` | `git worktree list --verbose` |
 | `gwts` | `git worktree add` under `.claude/worktrees/` (or `.worktrees/` if no `.claude/` dir), auto-adds it to `.gitignore`, runs `mise trust` + symlinks `.env*` if present, then `cd`s in. Accepts real `git worktree add` flags (`-b`, `-B`, `-f`, `--detach`, etc.). Always anchored at the main checkout, even when run from inside another worktree. Fetches the branch from origin first, so remote-only branches work |
-| `ccr <branch>` or `ccr <pr-url>` `[effort]` | Claude code review: open or create the PR branch's worktree (a GitHub PR URL works from any directory and clones the repo into `~/source/` if missing), run `/code-review` at effort low, medium, high, xhigh, or max (default medium), and post findings as one pending GitHub review you submit yourself in the browser |
+| `ccr <branch>` or `ccr <pr-url>` `[effort]` `[notes]` | Claude code review: open or create the PR branch's worktree (a GitHub PR URL works from any directory and clones the repo into `~/source/` if missing), run `/code-review` at effort low, medium, high, xhigh, or max (default medium), and post findings as one pending GitHub review you submit yourself in the browser. Notes are extra instructions added to the prompt |
 | `cct <ticket-url\|key\|number>` `[notes]` | Claude ticket start: gather context on a Jira ticket (status, linked PRs and local branches, work-brain notes, summaries of past Claude sessions about it), then do your notes if given or wait for direction. A bare number needs `JIRA_DEFAULT_PROJECT` in `brains.conf`. Read-only: it does not change the ticket or post anything |
-| `ccrt <ticket-url\|key\|number>` `[effort]` | Claude review triage: read a Jira ticket and GitHub, decide which of its open PRs need your review (you are a requested reviewer, or you reviewed before and there are newer commits), and start one `ccr` review per PR in its own window of the `review` tmux session. Effort low, medium, high, xhigh, or max (default medium). A bare number needs `JIRA_DEFAULT_PROJECT` in `brains.conf`. Read-only apart from starting reviews: it does not change the ticket or post anything |
+| `ccrt <ticket-url\|key\|number>` `[effort]` `[notes]` | Claude review triage: read a Jira ticket and GitHub, decide which of its open PRs need your review (you are a requested reviewer, or you reviewed before and there are newer commits), and start one `ccr` review per PR in its own window of the `review` tmux session. Effort low, medium, high, xhigh, or max (default medium). A bare number needs `JIRA_DEFAULT_PROJECT` in `brains.conf`. Notes are extra instructions for the triage only, not passed to the per-PR reviews. Read-only apart from starting reviews: it does not change the ticket or post anything |
 | `gwtab` | `git worktree add -b BRANCH PATH` (create + checkout) |
 | `gwtrm` | `git worktree remove PATH` |
 | `gwtmv` | `git worktree move PATH NEW-PATH` |
 | `gwtpr` | `git worktree prune` (clean up stale metadata) |
 
-**Raycast: "Review PR with Claude"** (`~/.local/share/raycast-scripts/review-pr.sh`)
+**Raycast: "Start Claude"** (`~/.local/share/raycast-scripts/start-claude.sh`)
 
-- Paste a PR URL, pick an effort, and `ccr` runs in a new window of the `review` tmux session
-  (`<repo>-<n>`). If that window is already open, Raycast switches to it.
-- It also accepts a Jira ticket (URL, key, or number). Then `ccrt` runs in a window named after the
-  ticket key, finds the ticket's open PRs that need your review, and starts one review window per
-  PR without switching your screen.
+- Give it a PR URL or a Jira ticket (URL, key, or a bare number when `JIRA_DEFAULT_PROJECT` is set in
+  `~/.config/assistant/brains.conf`), optionally pick a mode, and optionally add notes for Claude.
+  The notes go to the end of the prompt.
+- Modes:
+
+| Mode | PR URL | Jira ticket |
+|------|--------|-------------|
+| Auto (default) | Review at medium effort | Work |
+| Work | Error: needs a ticket | `cct` in a tmux session named after the ticket key (for example `ABC-123`), created if missing |
+| Review low, medium, high, xhigh, max | `ccr` in a window `<repo>-<n>` of the `review` tmux session | `ccrt` triage in a window named after the key in the `review` session; it starts one review window per PR that needs your review, without switching your screen |
+
+- If the window is already open, Raycast switches to it. Work mode with no notes switches to the
+  session's most recent `claude` window. Work mode with notes opens a new one (`claude-2`,
+  `claude-3`, ...).
+- Set `START_CLAUDE_NO_FOCUS=1` to report an open window instead of switching to it (the `ccrt`
+  agent does this).
 - One-time setup: Raycast → Settings → Extensions → Script Commands → Add Script Directory →
   `~/.local/share/raycast-scripts`.
-
-**Raycast: "Start Jira Ticket with Claude"** (`~/.local/share/raycast-scripts/start-ticket.sh`)
-
-- Paste a ticket URL or key (a bare number works when `JIRA_DEFAULT_PROJECT` is set in
-  `~/.config/assistant/brains.conf`), optionally add notes, and `cct` runs in a tmux session named
-  exactly the ticket key (for example `ABC-123`), created if missing.
-- With no notes, an existing session switches to its most recent `claude` window. With notes, a new
-  window (`claude-2`, `claude-3`, ...) opens.
 
 ## 🐙 GitHub CLI
 
