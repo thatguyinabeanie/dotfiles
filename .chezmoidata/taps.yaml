@@ -15,8 +15,6 @@ homebrew_taps:
     description: "Charmbracelet CLI tools (mods, glow, etc.)"
   - name: vjeantet/tap
     description: "alerter: macOS alert dialogs with buttons (reminders engine)"
-  - name: stablyai/orca
-    description: "Orca: run several coding agents side by side in git worktrees"
 
 # Narrow grants only: tapping a repository does not grant whole-tap trust.
 homebrew_trust:
@@ -27,6 +25,5 @@ homebrew_trust:
     - jesseduffield/lazydocker/lazydocker
   casks:
     - nikitabobko/tap/aerospace
-    - stablyai/orca/orca
   commands:
     - domt4/autoupdate/autoupdate
