@@ -12,7 +12,7 @@
 #   --model     override the model (default: MB_MODEL, else sonnet)
 #
 # How it works: bash gathers the local data with no AI (sprint, availability, holidays, top
-# priorities, review baseline, live GitHub pull request lists (pr-inbox), last week's goal check-up on
+# priorities, review baseline, live GitHub pull request lists (pr-inbox), yesterday's pushes and pull requests, last week's goal check-up on
 # Mondays). ONE headless Claude call then reads Calendar, Gmail, and Slack (read-only tools)
 # and writes the brief. In --send mode that call may also use the single Slack send tool.
 #
@@ -34,6 +34,7 @@
 #                      optional notes (any may be unset); the brain files the data comes from
 #   MB_TODO_HEADING    heading text above the top priorities list in MB_TODO_FILE
 #   MB_LATEST_HOUR     default 13
+#   MB_TODAY           YYYY-MM-DD override of today for the Yesterday block (testing)
 #   MB_MODEL           default sonnet
 # The prompt lives in ~/.config/morning-brief/prompt.md (override: MB_PROMPT_FILE) and stays
 # generic: company details come from the notes and settings above at runtime.
@@ -108,6 +109,10 @@ mkdir -p "$STATE_DIR"
 # Local settings. Values already in the environment win over the file.
 # shellcheck disable=SC1091  # local file, may not exist
 [ -f "$CONFIG_DIR/env" ] && . "$CONFIG_DIR/env"
+if [ -z "${WORK_BRAIN_DIR:-}" ] && [ -f "$HOME/.local/lib/brains-conf.sh" ]; then
+  # shellcheck disable=SC1091  # local helper, may not exist
+  . "$HOME/.local/lib/brains-conf.sh" && brains_conf_load
+fi
 PROMPT_FILE="${MB_PROMPT_FILE:-$CONFIG_DIR/prompt.md}"
 MODEL="${MODEL_ARG:-${MB_MODEL:-sonnet}}"
 LATEST_HOUR="${MB_LATEST_HOUR:-13}"
@@ -228,7 +233,42 @@ block_goals() {
   echo
 }
 
-DATA="$(block_sprint; echo; block_radar; echo; block_holidays; echo; block_todo; echo; block_jira; echo; block_github; echo; block_goals)"
+# Previous workday: Friday when today is Monday, else yesterday. MB_TODAY (YYYY-MM-DD) overrides today for testing.
+# Reads the git-push collector note (any machine folder) and asks gh for pull requests opened or merged that day.
+# The big agent-sessions note is deliberately not read.
+block_yesterday() {
+  local today dow back day f brain="${WORK_BRAIN_DIR:-}" out owner_args=() kind flag
+  today="${MB_TODAY:-$(date +%Y-%m-%d)}"
+  dow=$(date -j -f %Y-%m-%d "$today" +%u) || { echo "## Yesterday: bad date ${today} (unverified)"; return 0; }
+  back=1; [ "$dow" -eq 1 ] && back=3
+  day=$(date -j -v-"${back}"d -f %Y-%m-%d "$today" +%Y-%m-%d)
+  f=""
+  if [ -n "$brain" ]; then
+    # shellcheck disable=SC2012,SC2086  # glob over machine folders, newest match wins
+    f=$(ls -t $brain/daily/auto/*/"${day}--git-push.md" 2>/dev/null | head -1)
+  fi
+  if [ -n "$f" ] && [ -f "$f" ]; then
+    echo "## Yesterday's pushes (file: ${f##*/}, period ${day})"
+    grep -E '^\*\*[0-9]{2}:[0-9]{2}\*\* ' "$f" | sed -E 's/\*\*//g' | cut -c1-220 | head -25
+  else
+    echo "## Yesterday's pushes: no push log for ${day}"
+  fi
+  echo
+  if ! command -v gh >/dev/null 2>&1; then echo "## Yesterday's pull requests: gh not available (unverified)"; return 0; fi
+  [ -n "${MB_GH_OWNER:-}" ] && owner_args=(--owner "$MB_GH_OWNER")
+  echo "## Yesterday's pull requests (gh)"
+  for kind in opened merged; do
+    flag="--created"; [ "$kind" = merged ] && flag="--merged-at"
+    if out=$(gh search prs --author=@me "${owner_args[@]}" "$flag=$day" --limit 30 --json repository,number,title,url \
+      --jq ".[] | \"- $kind \\(.repository.name)#\\(.number) \\(.title) <\\(.url)>\"" 2>&1); then
+      [ -n "$out" ] && printf '%s\n' "$out" | cut -c1-260
+    else
+      echo "- ${kind}: gh failed (unverified): $(echo "$out" | head -c 160 | tr '\n' ' ')"
+    fi
+  done
+}
+
+DATA="$(block_sprint; echo; block_radar; echo; block_holidays; echo; block_todo; echo; block_jira; echo; block_github; echo; block_yesterday; echo; block_goals)"
 
 # ---- the one Claude call ------------------------------------------------------
 MODE=dry-run; [ "$SEND" -eq 1 ] && MODE=send
