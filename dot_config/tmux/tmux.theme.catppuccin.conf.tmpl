@@ -29,6 +29,11 @@ set -g window-status-current-format "#{?window_zoomed_flag,#{#[fg=#{@thm_flaming
 set -g status-right-length 100
 set -g status-right ""
 
+# Agent status counts across all sessions, hidden at zero. Pure tmux formats, so no process
+# is spawned on each status-interval tick. Each x is one window carrying that @agent_status.
+set -ga status-right "#{?#{n:#{S:#{W:#{?#{==:#{@agent_status},permission},x,}}}},#[fg=#{@thm_red}]🔑 #{n:#{S:#{W:#{?#{==:#{@agent_status},permission},x,}}}} ,}"
+set -ga status-right "#{?#{n:#{S:#{W:#{?#{==:#{@agent_status},needs-you},x,}}}},#[fg=#{@thm_yellow}]⏳ #{n:#{S:#{W:#{?#{==:#{@agent_status},needs-you},x,}}}} ,}"
+
 set -ga status-right "#[fg=#{@thm_blue}]󰅐 %a %b %d %H:%M "
 
 set -g @fzf-url-bind 'u'
