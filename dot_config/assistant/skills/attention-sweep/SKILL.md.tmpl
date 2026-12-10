@@ -5,16 +5,32 @@
 Find everything waiting on me, find the Claude session that owns each item, then walk me
 through the items one at a time.
 
-## 1. Gather Jira
+## Token budget
 
-- Get the site with `getAccessibleAtlassianResources` (Atlassian MCP). Never hardcode it.
-- Query my tickets in open sprints: `assignee = currentUser() AND sprint in openSprints()`.
-- Query my not-done tickets updated in the last 21 days: `assignee = currentUser() AND statusCategory != Done AND updated >= -21d`.
+- Scripts gather data (zero tokens). Haiku only for the Atlassian MCP call, which scripts cannot make. Never use Opus or Sonnet for gathering.
+- Never paste raw `gh` or `jq` JSON into this session. Read only the compact outputs below.
 
-## 2. Gather PRs
+## 1. Gather (parallel, token-lean)
 
-Discover the org at run time with `gh api user/orgs`. If there is more than one, ask me which.
-Get my login with `gh api user --jq .login`.
+Start all of these in ONE message so they run in parallel:
+
+**a. Jira, one read-only Haiku subagent** (`model: haiku`, name it `[Haiku] attention-sweep jira`). Prompt, verbatim:
+
+> Read-only task. Never write to Jira (no comments, edits, or transitions). Call `getAccessibleAtlassianResources` (Atlassian MCP) to get the site; never hardcode it. Run two JQL searches with `searchJiraIssuesUsingJql`, each with `responseFields` limited to `key`, `fields.summary`, `fields.status.name`: (1) `assignee = currentUser() AND sprint in openSprints()`; (2) `assignee = currentUser() AND statusCategory != Done AND updated >= -21d`. Return ONLY a compact table with the columns `KEY | status | in open sprint (yes/no) | summary (max 60 chars)`, one row per distinct ticket (yes when it appeared in query 1). No descriptions, avatars, or other text.
+
+**b. PRs, three parallel Bash calls** (read-only, about 17 seconds for `mine`):
+- Get the org with `gh api user/orgs --jq '.[].login'`. If there is more than one, ask me which. Pass it as `PR_INBOX_OWNER=<org>`.
+- `PR_INBOX_OWNER=<org> pr-inbox mine`, `PR_INBOX_OWNER=<org> pr-inbox to-review`, `PR_INBOX_OWNER=<org> pr-inbox pending`. Add `--json` only if you need a field the text view lacks, and then filter it with a script, not by reading it.
+- Together they cover: ready to merge, waiting on me (changes requested, new comment since my last update, unresolved review threads), waiting on reviewers, my pending reviews, and PRs needing my review.
+- If `command -v pr-inbox` is empty, run `chezmoi apply ~/.local/bin/pr-inbox` (a targeted apply, not a full apply), or use the Fallback section.
+
+**c. Agent panes:** `claude-pane-digest` (compact block per non-shell pane, with `[ASKING]` and `[PERMISSION]` flags). Use `--only-asking` for a shorter view.
+
+**d. Priorities:** read `Priorities.md` in the work brain (`WORK_BRAIN_DIR` in `~/.config/assistant/brains.conf`). It is small, so read it directly.
+
+## Fallback: manual gh commands
+
+Use only if `pr-inbox` is unavailable. Get my login with `gh api user --jq .login`.
 
 - **Own open PRs:** `gh search prs --author=@me --state=open --owner=<org> --limit 200 --json repository,number,title,isDraft,updatedAt`. Always pass `--limit`: the default is only 30 results, and a sweep once checked 30 of 91 open PRs and missed new review feedback.
 - **Review requested of me:** `gh search prs --review-requested=@me --state=open --owner=<org>`
@@ -30,27 +46,26 @@ Get my login with `gh api user --jq .login`.
 
 ## 3. Find the owning Claude sessions
 
-Do this for every item (ticket key, PR number, branch).
+Do this only for items I am about to discuss, not for every item. Search transcripts lazily.
 
 - **Live sessions:**
-  1. `tmux list-panes -a -F '#{pane_id} #{session_name}:#{window_name} [#{pane_title}] #{pane_current_command} #{pane_current_path}'`
-  2. Match by ticket key, PR number, branch, or worktree path.
-  3. Read the last lines: `tmux capture-pane -p -t <pane> -S -60`. A title that says done can still be waiting on a decision, so read the screen.
+  1. Match the `claude-pane-digest` output from step 1 by ticket key, PR number, branch, or worktree path.
+  2. For a match, read more only when needed: `tmux capture-pane -p -t <pane> -S -60`. A title that says done can still be waiting on a decision, so trust the `[ASKING]` flag and the screen lines, not the title.
 - **Past or inactive sessions:**
   1. Search transcripts: `cd ~/.claude/projects && grep -l -s -- "<key or PR#>" ./*/*.jsonl`. The path must start with `./` because folder names start with `-` and grep would read them as options.
   2. Most hits only mention the key in passing (sweeps, orchestrators). Keep only sessions that did real work: many hits, a worktree named for the ticket, PRs opened, or evals run.
   3. For each, give the session id, project folder, last modified date, and `cd <folder> && claude --resume <id>`.
   4. Transcripts can be large. A fresh session that reads a report may be cheaper than resuming.
 
-## 4. Find stuck agents
+## 4. Stuck agents
 
-- Look for panes whose last screen shows a question, a menu, or a permission prompt.
+- Panes flagged `[ASKING]` or `[PERMISSION]` in the digest show a question, a menu, or a permission prompt.
 - Never approve a permission prompt for me. Show what it wants and tell me which key to press in that pane.
 
 ## 4a. Judge priority
 
 - Read `Priorities.md` in the work brain first (`WORK_BRAIN_DIR` in `~/.config/assistant/brains.conf`). Put P0 and P1 items first. Skip parked (P3) items and name them in one line so nothing is lost.
-- For items not listed there, make a call and show your reason. Signals for **probably low priority**: the Jira ticket is not in an open sprint (use the sprint query from step 1), no ticket or a placeholder ticket key (all zeros), a POC in the title, a draft with no recent activity, or a ticket in Backlog or Untriaged. The user often spins these off so an agent can sketch an implementation.
+- For items not listed there, make a call and show your reason. Signals for **probably low priority**: the Jira ticket is not in an open sprint (the "in open sprint" column from the Jira table), no ticket or a placeholder ticket key (all zeros), a POC in the title, a draft with no recent activity, or a ticket in Backlog or Untriaged. The user often spins these off so an agent can sketch an implementation.
 - Signals that it **likely matters**: the ticket is in the current sprint, a human reviewer is waiting, the ticket is in Code Review or Owner Review, or someone else is blocked.
 - Never drop an item silently. Show "probably low priority" as its own short list with a one-line reason, and let me confirm or override. Rows I confirm move into the parked table in `Priorities.md` (commit and push the note).
 
@@ -94,3 +109,6 @@ Do this for every item (ticket key, PR number, branch).
 - Keyword hits in transcripts are noisy. Check for real work before naming a session as the owner.
 - A pane title of "done" does not mean there is no pending question. Read the screen.
 - In zsh, `echo "$json" | jq` corrupts JSON that contains `\n` escapes (jq fails with control-character errors). Use `printf '%s' "$json" | jq` or write to a file.
+- `pr-inbox` may not be installed yet on a machine. Run `chezmoi apply ~/.local/bin/pr-inbox` (targeted), not a full apply.
+- `pr-inbox mine` takes about 17 seconds. Start it in the same message as the other gathering calls.
+- The pane digest drops status-bar lines and trims to 160 characters, so it can hide detail. Read the pane directly before answering for an item.

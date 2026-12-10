@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""claude-pane-digest: compact, read-only digest of every non-shell tmux pane (agent sessions, editors, long jobs).
+
+Usage:
+  claude-pane-digest [--json] [--only-asking] [--exclude <pane-id>]
+
+Prints one short block per pane: pane id, session:window, title, path, and the last 3 meaningful screen lines.
+Flags: [ASKING] when the last 14 captured lines look like a question, menu or permission prompt;
+[PERMISSION] when they include "Do you want to proceed".
+Skips plain shells (zsh, fish, bash) and the caller's own pane ($TMUX_PANE, or --exclude to override).
+Reads: `tmux list-panes -a` and `tmux capture-pane -p` only. It never sends keys and never changes tmux state.
+Exit: always 0, even when tmux is not running or no pane matches.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+SHELLS = {"zsh", "fish", "bash", "sh"}
+CAPTURE_LINES = 40  # scrollback captured per pane; only the tail is analyzed
+ASK_WINDOW = 14
+SHOW_LINES = 3
+MAX_WIDTH = 160
+
+# Status-bar noise that says nothing about what the pane is doing.
+NOISE = ("ctx ", "auto mode", "Plugins updated", "Update installed")
+# Blank, only rule characters, or a rule that carries a label (starts with a run of box-drawing characters).
+RULE_LINE = re.compile(r"^[\s\-=_|+*]*$|^\s*[\u2500-\u257f]{3,}")
+ASKING = re.compile(
+    r"Do you want|❯\s*1\.|Type something|\bWhich |Should I|Want me|Would you|\?\s*$"
+)
+SEP = "\x1f"
+
+
+def tmux(*args):
+    try:
+        out = subprocess.run(
+            ["tmux", *args], capture_output=True, text=True, timeout=10, check=False
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.stdout if out.returncode == 0 else ""
+
+
+def meaningful(lines):
+    keep = []
+    for raw in lines:
+        line = raw.rstrip()
+        if RULE_LINE.match(line) or any(n in line for n in NOISE):
+            continue
+        keep.append(line.strip()[:MAX_WIDTH])
+    return keep
+
+
+def main():
+    argv = sys.argv[1:]
+    as_json = "--json" in argv
+    only_asking = "--only-asking" in argv
+    exclude = os.environ.get("TMUX_PANE", "")
+    if "--exclude" in argv:
+        i = argv.index("--exclude")
+        exclude = argv[i + 1] if i + 1 < len(argv) else exclude
+
+    fmt = SEP.join(
+        [
+            "#{pane_id}",
+            "#{session_name}:#{window_name}",
+            "#{pane_title}",
+            "#{pane_current_command}",
+            "#{pane_current_path}",
+        ]
+    )
+    panes = []
+    for row in tmux("list-panes", "-a", "-F", fmt).splitlines():
+        parts = row.split(SEP)
+        if len(parts) != 5:
+            continue
+        pane_id, where, title, cmd, path = parts
+        if pane_id == exclude or cmd in SHELLS:
+            continue
+        lines = meaningful(
+            tmux(
+                "capture-pane", "-p", "-t", pane_id, "-S", f"-{CAPTURE_LINES}"
+            ).splitlines()
+        )
+        tail = lines[-ASK_WINDOW:]
+        text = "\n".join(tail)
+        asking = bool(ASKING.search(text)) or any(ASKING.search(ln) for ln in tail)
+        panes.append(
+            {
+                "pane": pane_id,
+                "where": where,
+                "title": title,
+                "command": cmd,
+                "path": path.replace(os.path.expanduser("~"), "~", 1),
+                "asking": asking,
+                "permission": "Do you want to proceed" in text,
+                "last": lines[-SHOW_LINES:],
+            }
+        )
+
+    if only_asking:
+        panes = [p for p in panes if p["asking"]]
+    if as_json:
+        print(json.dumps(panes, ensure_ascii=False))
+        return
+    for p in panes:
+        flags = (" [ASKING]" if p["asking"] else "") + (
+            " [PERMISSION]" if p["permission"] else ""
+        )
+        print(f"{p['pane']} {p['where']} [{p['title']}] {p['path']}{flags}")
+        for ln in p["last"]:
+            print(f"  | {ln}")
+
+
+if __name__ == "__main__":
+    main()
