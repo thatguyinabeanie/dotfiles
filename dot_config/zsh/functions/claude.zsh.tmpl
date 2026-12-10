@@ -101,8 +101,8 @@ ccr() {
     local pr_owner="${match[1]}" pr_repo="${match[2]%.git}" pr_num="${match[3]}"
     local clone="$HOME/source/$pr_repo"
     if [ ! -d "$clone" ]; then
-      echo "❌ No clone at ~/source/$pr_repo"
-      return 1
+      echo "📦 Cloning $pr_owner/$pr_repo into ~/source/$pr_repo"
+      gh repo clone "$pr_owner/$pr_repo" "$clone" || return $?
     fi
     # A same-named repo from another owner must never be reviewed by mistake.
     local origin_url

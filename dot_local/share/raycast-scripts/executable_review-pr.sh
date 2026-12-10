@@ -41,11 +41,9 @@ case "$effort" in
     ;;
 esac
 
-clone="$HOME/source/$repo"
-if [[ ! -d "$clone" ]]; then
-  echo "No clone at ~/source/$repo"
-  exit 1
-fi
+# ccr clones a missing repo itself, so the window starts in ~/source until the clone exists.
+start_dir="$HOME/source/$repo"
+[[ -d "$start_dir" ]] || start_dir="$HOME/source"
 
 if ! tmux has-session -t "$session" 2>/dev/null; then
   tmux new-session -d -s "$session" -c "$HOME/source"
@@ -53,7 +51,15 @@ fi
 
 name="$repo-$number"
 if tmux list-windows -t "$session" -F '#{window_name}' | grep -Fxq "$name"; then
-  echo "Already running: $session:$name"
+  # Raycast runs outside tmux, so there is no "current" client: pick the most recently active one.
+  client=$(tmux list-clients -F '#{client_activity} #{client_name}' | sort -rn | head -1 | cut -d' ' -f2-)
+  if [[ -z "$client" ]]; then
+    echo "Already running: $session:$name (no tmux client attached)"
+    exit 0
+  fi
+  tmux switch-client -c "$client" -t "$session:$name"
+  open -a Ghostty
+  echo "🔀 Switched to $session:$name"
   exit 0
 fi
 
@@ -65,7 +71,7 @@ if [[ -n "${CLAUDE_NAME_DRYRUN:-}" ]]; then
   env_args=(-e "CLAUDE_NAME_DRYRUN=$CLAUDE_NAME_DRYRUN")
 fi
 
-tmux new-window -d -t "$session:" -n "$name" -c "$clone" "${env_args[@]+"${env_args[@]}"}" \
+tmux new-window -d -t "$session:" -n "$name" -c "$start_dir" "${env_args[@]+"${env_args[@]}"}" \
   "$(printf 'zsh -ic %q' "$inner")"
 
 echo "🔍 Review started: $session:$name"
