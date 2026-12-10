@@ -50,6 +50,16 @@ Use exactly one of these statuses:
 - `⚠️ blocked: <why>`
 - `✅ done`
 
+Also mirror the status into your tmux window, so the session picker shows it. Hooks already cover permission prompts and
+questions in your final message; these calls cover the rest. `agent-status` does nothing outside tmux.
+
+```bash
+agent-status set --bell needs-you "<what>"   # only with the `needs you` status above
+agent-status set blocked "<why>"             # with `blocked`
+agent-status set done                        # with `done`
+agent-status clear                           # when work resumes
+```
+
 Start every reply with the same one-line status, so the last screen of your pane is readable at a glance.
 
 ## Report protocol

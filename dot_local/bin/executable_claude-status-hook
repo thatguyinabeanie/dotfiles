@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# claude-status-hook: Claude Code hook helper that keeps the tmux window's agent status
+# (see agent-status) in step with what the agent is doing. Reads the hook JSON on stdin.
+#   clear         SessionStart, UserPromptSubmit, SessionEnd: the user is back or the session ended
+#   permission    PermissionRequest: a prompt only the user can answer
+#   notification  Notification: permission_prompt (fallback for permission) or elicitation_dialog
+#   needs-you     PreToolUse on AskUserQuestion
+#   post-tool     PostToolUse: the tool ran, so any permission or question wait is over
+#   stop          Stop: done, or needs-you when the last message asks something
+# The bell rings only for permission and needs-you (agent-status enforces that for --bell).
+# Never blocks or fails a hook: always exits 0, prints nothing, and does nothing outside tmux.
+set -euo pipefail
+trap 'exit 0' ERR
+exec >/dev/null 2>&1
+
+[[ -n "${TMUX_PANE:-}" ]] || exit 0
+
+event="${1:-}"
+# Prefer the sibling copy so a checkout or scratch install is self-contained.
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+status="$here/agent-status"
+[[ -x "$status" ]] || status="$(command -v agent-status)"
+
+# jq is an alias to jaq in interactive shells; scripts need the real binary.
+JQ="$(command -v jq || command -v jaq || true)"
+
+input=''
+[[ -t 0 ]] || input="$(cat)"
+field() { [[ -n "$JQ" ]] && printf '%s' "$input" | "$JQ" -r "$1" 2>/dev/null || true; }
+
+# Final paragraph of the message, with trailing whitespace and closing code fences removed.
+final_paragraph() {
+  local msg="$1" last
+  while :; do
+    msg="${msg%"${msg##*[![:space:]]}"}"
+    last="${msg##*$'\n'}"
+    if [[ "$last" =~ ^[[:space:]]*\`\`\`+[[:space:]]*$ && "$msg" == *$'\n'* ]]; then
+      msg="${msg%$'\n'*}"
+    else
+      break
+    fi
+  done
+  printf '%s' "$msg" | awk -v RS= 'END { print }' | tr '\n' ' '
+}
+
+classify_stop() {
+  local tasks msg para tail inner
+  tasks="$(field '(.background_tasks // []) | length')"
+  # Empty means the stdin was not valid hook JSON, so decide nothing.
+  [[ -n "$tasks" ]] || return 0
+  # Background work still running: the session is paused, not done.
+  [[ "$tasks" -gt 0 ]] && return 0
+  msg="$(field '.last_assistant_message // ""')"
+  para="$(final_paragraph "$msg")"
+  para="${para%"${para##*[![:space:]]}"}"
+  # Ignore trailing emphasis or quote marks so "**which one?**" still counts as a question.
+  tail="$para"
+  while [[ "$tail" =~ [\*_\"\'\)\`]$ ]]; do tail="${tail%?}"; done
+  if [[ "$para" == *"Waiting on you:"* ]]; then
+    inner="${para#*Waiting on you:}"
+    inner="${inner#"${inner%%[![:space:]]*}"}"
+    "$status" set --bell needs-you "$inner"
+  elif [[ "$tail" == *'?' ]]; then
+    inner="${tail%\?}"
+    inner="$(printf '%s' "$inner" | sed -E 's/.*[.!?:] +//')?"
+    "$status" set --bell needs-you "$inner"
+  else
+    "$status" set 'done'
+  fi
+}
+
+case "$event" in
+  clear) "$status" clear ;;
+  permission)
+    tool="$(field '.tool_name // "tool"')"
+    detail=''
+    # Only the first word of a command goes in the reason: commands can carry secrets.
+    if [[ "$tool" == Bash ]]; then
+      cmd="$(field '.tool_input.command // ""')"
+      detail=": ${cmd%% *}"
+    fi
+    "$status" set --bell permission "approve $tool$detail"
+    ;;
+  notification)
+    case "$(field '.notification_type // ""')" in
+      permission_prompt) "$status" set --bell permission "$(field '.message // "approval needed"')" ;;
+      elicitation_dialog) "$status" set --bell needs-you "$(field '.message // "form waiting"')" ;;
+    esac
+    ;;
+  needs-you) "$status" set --bell needs-you "$(field '.tool_input.questions[0].question // "question"')" ;;
+  post-tool)
+    "$status" clear-if permission
+    [[ "$(field '.tool_name // ""')" == AskUserQuestion ]] && "$status" clear-if needs-you
+    ;;
+  stop) classify_stop ;;
+esac
+exit 0

@@ -7,6 +7,8 @@ Usage:
 Prints one short block per pane: pane id, session:window, title, path, and the last 3 meaningful screen lines.
 Flags: [ASKING] when the last 14 captured lines look like a question, menu or permission prompt;
 [PERMISSION] when they include "Do you want to proceed".
+A pane whose window carries an agent-status (tmux option @agent_status) is trusted instead of the text guess:
+needs-you gives [ASKING], permission gives [PERMISSION], blocked gives [BLOCKED], done gives no flag.
 Skips plain shells (zsh, fish, bash) and the caller's own pane ($TMUX_PANE, or --exclude to override).
 Reads: `tmux list-panes -a` and `tmux capture-pane -p` only. It never sends keys and never changes tmux state.
 Exit: always 0, even when tmux is not running or no pane matches.
@@ -70,14 +72,15 @@ def main():
             "#{pane_title}",
             "#{pane_current_command}",
             "#{pane_current_path}",
+            "#{@agent_status}",
         ]
     )
     panes = []
     for row in tmux("list-panes", "-a", "-F", fmt).splitlines():
         parts = row.split(SEP)
-        if len(parts) != 5:
+        if len(parts) != 6:
             continue
-        pane_id, where, title, cmd, path = parts
+        pane_id, where, title, cmd, path, agent_status = parts
         if pane_id == exclude or cmd in SHELLS:
             continue
         lines = meaningful(
@@ -87,7 +90,13 @@ def main():
         )
         tail = lines[-ASK_WINDOW:]
         text = "\n".join(tail)
-        asking = bool(ASKING.search(text)) or any(ASKING.search(ln) for ln in tail)
+        if agent_status:
+            # An explicit status beats guessing from screen text.
+            asking = agent_status == "needs-you"
+            permission = agent_status == "permission"
+        else:
+            asking = bool(ASKING.search(text)) or any(ASKING.search(ln) for ln in tail)
+            permission = "Do you want to proceed" in text
         panes.append(
             {
                 "pane": pane_id,
@@ -96,7 +105,8 @@ def main():
                 "command": cmd,
                 "path": path.replace(os.path.expanduser("~"), "~", 1),
                 "asking": asking,
-                "permission": "Do you want to proceed" in text,
+                "permission": permission,
+                "status": agent_status,
                 "last": lines[-SHOW_LINES:],
             }
         )
@@ -107,8 +117,10 @@ def main():
         print(json.dumps(panes, ensure_ascii=False))
         return
     for p in panes:
-        flags = (" [ASKING]" if p["asking"] else "") + (
-            " [PERMISSION]" if p["permission"] else ""
+        flags = (
+            (" [ASKING]" if p["asking"] else "")
+            + (" [PERMISSION]" if p["permission"] else "")
+            + (" [BLOCKED]" if p["status"] == "blocked" else "")
         )
         print(f"{p['pane']} {p['where']} [{p['title']}] {p['path']}{flags}")
         for ln in p["last"]:

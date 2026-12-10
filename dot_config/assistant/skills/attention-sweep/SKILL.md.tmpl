@@ -66,6 +66,7 @@ Do this only for items I am about to discuss, not for every item. Search transcr
 
 ## 4. Stuck agents
 
+- Start with `agent-status list`: it lists tmux windows whose agent set a status (hooks and workers set it); take `needs-you` and `permission` first, then `blocked`. The digest is the fallback for panes with no status.
 - Panes flagged `[ASKING]` or `[PERMISSION]` in the digest show a question, a menu, or a permission prompt.
 - Never approve a permission prompt for me. Show what it wants and tell me which key to press in that pane.
 

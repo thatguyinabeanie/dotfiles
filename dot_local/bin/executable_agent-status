@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# agent-status: mark the current tmux window as needing the user, so the session picker
+# (tv-sesh-tree) and the status bar can show it. State lives in two window options.
+#   set [--bell] <state> [reason]   state is permission, needs-you, blocked or done
+#   clear                           remove the status and reason
+#   clear-if <state>                clear only when the current status equals <state>
+#   list [-t SESSION]               rows of "session:idx status reason" for flagged windows
+#   count [-t SESSION] [state]      flagged windows (default: permission plus needs-you)
+# --bell also writes a bell to the pane's tty, which flags the window in tmux when it is not current.
+# The bell rings only for permission and needs-you, never for blocked or done.
+# set, clear and clear-if act on $TMUX_PANE and do nothing outside tmux.
+# Hook-safe: always exits 0 and prints nothing to stdout except for list and count.
+set -euo pipefail
+trap 'exit 0' ERR
+
+STATES=(permission needs-you blocked 'done')
+DEFAULT_COUNT=(permission needs-you)
+
+valid_state() {
+  local s
+  for s in "${STATES[@]}"; do [[ "$s" == "$1" ]] && return 0; done
+  return 1
+}
+
+# Windows with a status, one per line: session:idx<TAB>status<TAB>reason
+flagged() {
+  local target=(-a)
+  [[ -n "${1:-}" ]] && target=(-t "=$1")
+  tmux list-windows "${target[@]}" -F '#{session_name}:#{window_index}	#{@agent_status}	#{@agent_reason}' 2>/dev/null |
+    awk -F'\t' '$2 != ""' || true
+}
+
+# list and count take an optional -t SESSION and, for count, a state.
+parse_query_args() {
+  query_session=''; query_state=''
+  while (($#)); do
+    case "$1" in
+      -t) query_session="${2:-}"; shift 2 || shift ;;
+      *) query_state="$1"; shift ;;
+    esac
+  done
+}
+
+cmd="${1:-}"
+shift || true
+
+case "$cmd" in
+  list | count)
+    parse_query_args "$@"
+    rows="$(flagged "$query_session")"
+    if [[ "$cmd" == list ]]; then
+      [[ -n "$rows" ]] && printf '%s\n' "$rows" | awk -F'\t' '{ printf "%s %s%s\n", $1, $2, ($3 != "" ? " " $3 : "") }'
+      exit 0
+    fi
+    wanted=("${DEFAULT_COUNT[@]}")
+    [[ -n "$query_state" ]] && wanted=("$query_state")
+    n=0
+    while IFS=$'\t' read -r _ status _; do
+      for s in "${wanted[@]}"; do [[ "$status" == "$s" ]] && n=$((n + 1)); done
+    done <<<"$rows"
+    printf '%s\n' "$n"
+    exit 0
+    ;;
+esac
+
+# Everything below writes, so it needs a tmux pane to target.
+[[ -n "${TMUX:-}" && -n "${TMUX_PANE:-}" ]] || exit 0
+
+case "$cmd" in
+  set)
+    bell=''
+    args=()
+    for a in "$@"; do
+      if [[ "$a" == --bell ]]; then bell=1; else args+=("$a"); fi
+    done
+    state="${args[0]:-}"
+    valid_state "$state" || { echo "agent-status: state must be one of: ${STATES[*]}" >&2; exit 0; }
+    # Tabs and newlines would break the picker's tab-separated entries.
+    reason="$(printf '%s' "${args[*]:1}" | tr '\t\r\n' '   ' | cut -c1-200)"
+    tmux set-option -w -t "$TMUX_PANE" @agent_status "$state"
+    tmux set-option -w -t "$TMUX_PANE" @agent_reason "$reason"
+    if [[ -n "$bell" && ( "$state" == permission || "$state" == needs-you ) ]]; then
+      tty="$(tmux display -p -t "$TMUX_PANE" '#{pane_tty}')"
+      printf '\a' >"$tty" 2>/dev/null || true
+    fi
+    ;;
+  clear)
+    tmux set-option -w -u -t "$TMUX_PANE" @agent_status
+    tmux set-option -w -u -t "$TMUX_PANE" @agent_reason
+    ;;
+  clear-if)
+    current="$(tmux display -p -t "$TMUX_PANE" '#{@agent_status}')"
+    if [[ -n "${1:-}" && "$current" == "$1" ]]; then
+      tmux set-option -w -u -t "$TMUX_PANE" @agent_status
+      tmux set-option -w -u -t "$TMUX_PANE" @agent_reason
+    fi
+    ;;
+  *)
+    echo "usage: agent-status set [--bell] STATE [REASON] | clear | clear-if STATE | list [-t SESSION] | count [-t SESSION] [STATE]" >&2
+    ;;
+esac
+exit 0

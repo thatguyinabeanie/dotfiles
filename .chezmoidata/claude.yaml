@@ -264,11 +264,44 @@ claude_settings:
         hooks:
           - type: command
             command: "$HOME/.local/bin/boot-card"
+      # Agent status (tmux window option for the session picker): see claude-status-hook.
+      - hooks:
+          - type: command
+            command: "$HOME/.local/bin/claude-status-hook clear"
     UserPromptSubmit:
       - hooks:
           - type: command
             command: |-
               bash ~/.claude/hooks/style-reminder.sh
+      - hooks:
+          - type: command
+            command: "$HOME/.local/bin/claude-status-hook clear"
+    PermissionRequest:
+      - hooks:
+          - type: command
+            command: "$HOME/.local/bin/claude-status-hook permission"
+    Notification:
+      - matcher: "permission_prompt|elicitation_dialog"
+        hooks:
+          - type: command
+            command: "$HOME/.local/bin/claude-status-hook notification"
+    PreToolUse:
+      - matcher: "AskUserQuestion"
+        hooks:
+          - type: command
+            command: "$HOME/.local/bin/claude-status-hook needs-you"
+    PostToolUse:
+      - hooks:
+          - type: command
+            command: "$HOME/.local/bin/claude-status-hook post-tool"
+    Stop:
+      - hooks:
+          - type: command
+            command: "$HOME/.local/bin/claude-status-hook stop"
+    SessionEnd:
+      - hooks:
+          - type: command
+            command: "$HOME/.local/bin/claude-status-hook clear"
 
   # Home Macs (WORK_ENVIRONMENT false) get this generic block instead of the Civis one below.
   # Picked in dot_claude/modify_settings.json.

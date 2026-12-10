@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Backend for the television "sesh" channel (Prefix + s): tmux sessions with
 # their windows nested below. Entries are tab-separated: kind, session, window index, display text.
-#   list                      print the nested list (attached session first, then most recent activity)
+#   list                      print the nested list (attached session first, then most recent activity),
+#                             with agent-status markers on windows and an aggregate on the session row
 #   preview KIND SESSION IDX  preview a session (sesh preview) or a window (tmux capture-pane)
 #   connect KIND SESSION IDX  session -> sesh connect; window -> select that window and switch to it
 #   kill    KIND SESSION IDX  session -> kill-session; window -> kill-window
@@ -10,6 +11,25 @@ set -euo pipefail
 
 run() {
   if [[ -n "${TV_SESH_TREE_DRY:-}" ]]; then printf 'DRY: %q' "$1"; shift; printf ' %q' "$@"; printf '\n'; else "$@"; fi
+}
+
+# Agent status (set by agent-status): marker shown in the list, and priority for the session row.
+status_marker() {
+  case "$1" in
+    permission) printf '🔑' ;;
+    needs-you) printf '⏳' ;;
+    blocked) printf '⚠️' ;;
+    done) printf '✅' ;;
+  esac
+}
+status_rank() {
+  case "$1" in
+    permission) echo 4 ;;
+    needs-you) echo 3 ;;
+    blocked) echo 2 ;;
+    done) echo 1 ;;
+    *) echo 0 ;;
+  esac
 }
 
 cmd="${1:-list}"
@@ -23,13 +43,32 @@ case "$cmd" in
     tmux list-sessions -F '#{session_attached} #{session_activity} #{session_name}' |
       sort -k1,1nr -k2,2nr |
       while read -r _ _ name; do
-        printf 's\t%s\t\t%s\n' "$name" "$name"
-        # Windows in index order; the active window gets a trailing *.
-        tmux list-windows -t "=$name" -F '#{window_index}	#{window_active}	#{window_name}' |
-          while IFS=$'\t' read -r widx active wname; do
-            mark=''; [[ "$active" == 1 ]] && mark=' *'
-            printf 'w\t%s\t%s\t  └ %s %s%s\n' "$name" "$widx" "$widx" "$wname" "$mark"
-          done
+        rows=(); top=''; top_rank=0; flagged=0
+        # Windows in index order; the active window gets a trailing *. Status and reason carry a
+        # leading - so empty values survive read's tab splitting (tab is whitespace to IFS).
+        # The window name goes last so it is the remainder.
+        while IFS=$'\t' read -r widx active bell status reason wname; do
+          status="${status#-}"; reason="${reason#-}"
+          mark=''; [[ "$active" == 1 ]] && mark=' *'
+          tag=''
+          if [[ -n "$status" ]]; then
+            flagged=$((flagged + 1))
+            rank="$(status_rank "$status")"
+            if ((rank > top_rank)); then top="$status"; top_rank="$rank"; fi
+            tag=" $(status_marker "$status")"
+            [[ -n "$reason" ]] && tag+=" ${reason:0:40}"
+          elif [[ "$bell" == 1 ]]; then
+            tag=' 🔔'
+          fi
+          rows+=("$(printf 'w\t%s\t%s\t  └ %s %s%s%s' "$name" "$widx" "$widx" "$wname" "$mark" "$tag")")
+        done < <(tmux list-windows -t "=$name" -F '#{window_index}	#{window_active}	#{window_bell_flag}	-#{@agent_status}	-#{@agent_reason}	#{window_name}')
+        # The session row shows the highest-priority status and how many windows carry one.
+        if ((flagged > 0)); then
+          printf 's\t%s\t\t%s  %s %s\n' "$name" "$name" "$(status_marker "$top")" "$flagged"
+        else
+          printf 's\t%s\t\t%s\n' "$name" "$name"
+        fi
+        printf '%s\n' "${rows[@]}"
       done
     ;;
   preview)
