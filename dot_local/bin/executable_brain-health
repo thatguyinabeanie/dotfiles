@@ -105,7 +105,8 @@ BACKUP_LOG = f"{HOME}/.local/state/assistant/brain-backup.log"
 VACATION_FLAG = f"{HOME}/.local/state/assistant/vacation"
 BACKUP_ENV_TMPL = f"{HOME}/.local/share/chezmoi/dot_config/brain-backup/env.tmpl"
 LAUNCH_AGENTS = f"{HOME}/Library/LaunchAgents"
-TODO = f"{OBSIDIAN}/Todo.md"
+# On a work Mac the work brain's Todo.md is the main list (decided 12/10/2026).
+TODO = f"{WORK}/Todo.md" if WORK and brains_conf.is_work_mac() else f"{OBSIDIAN}/Todo.md"
 
 OK, WARN, FAIL, NA = "ok", "warn", "fail", "na"
 EMOJI = {OK: "✅", WARN: "⚠️", FAIL: "❌", NA: "➖"}
@@ -672,8 +673,10 @@ def collect():
         txt = open(TODO, encoding="utf-8").read()
         parts = re.split(r"(?m)^## ", txt)
         want = [("What matters first", T["matters_warn"], T["matters_fail"]),
-                ("Waiting on you", T["pile_warn"], T["pile_fail"]),
-                ("Proposed reminders", T["pile_warn"], T["pile_fail"])]
+                ("Waiting on you", T["pile_warn"], T["pile_fail"])]
+        # self-reflect fills "Proposed reminders" and skips work Macs, so only the personal list has it.
+        if TODO.startswith(OBSIDIAN + "/"):
+            want.append(("Proposed reminders", T["pile_warn"], T["pile_fail"]))
         for key, w, f in want:
             body = next((p for p in parts if p.split("\n", 1)[0].find(key) >= 0), None)
             if body is None:
@@ -684,7 +687,7 @@ def collect():
                              dict(section=key, open=n_open)))
     except OSError:
         trows.append(row(WARN, ["Todo.md", "not found", ""], dict()))
-    secs.append(section("todo", "Todo", "obsidian/Todo.md, unchecked boxes per section", ["", "", ""], trows))
+    secs.append(section("todo", "Todo", f"{os.path.relpath(TODO, HOME + '/.local/share')}, unchecked boxes per section", ["", "", ""], trows))
     return secs
 
 

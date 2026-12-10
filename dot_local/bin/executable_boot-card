@@ -112,8 +112,14 @@ if [ "$WORK" = true ] && [ -n "$WORK_BRAIN" ]; then
   fi
 fi
 
-# --- personal brain: what matters, in flight, waiting ----------------------------
-f="$OBSIDIAN/Todo.md"
+# --- main Todo, then personal brain: in flight, waiting --------------------------
+# On a work Mac the work brain's Todo.md is the main list (decided 12/10/2026); the personal one
+# is read-only here and holds home items.
+if [ "$WORK" = true ] && [ -n "$WORK_BRAIN" ]; then
+  f="$WORK_BRAIN/Todo.md"
+else
+  f="$OBSIDIAN/Todo.md"
+fi
 if [ -f "$f" ]; then
   src "🎯 What matters first" "$f"
   section "🎯 What matters first" "$f" | bullets 130 5
