@@ -16,14 +16,14 @@ through the items one at a time.
 Discover the org at run time with `gh api user/orgs`. If there is more than one, ask me which.
 Get my login with `gh api user --jq .login`.
 
-- **Own open PRs:** `gh search prs --author=@me --state=open --owner=<org> --json repository,number,title,isDraft,updatedAt`
+- **Own open PRs:** `gh search prs --author=@me --state=open --owner=<org> --limit 200 --json repository,number,title,isDraft,updatedAt`. Always pass `--limit`: the default is only 30 results, and a sweep once checked 30 of 91 open PRs and missed new review feedback.
 - **Review requested of me:** `gh search prs --review-requested=@me --state=open --owner=<org>`
 - **Unsubmitted pending reviews of mine:**
-  1. `gh search prs --involves=@me --state=open --owner=<org> --limit 100`
+  1. `gh search prs --involves=@me --state=open --owner=<org> --limit 300`
   2. Per PR: `gh api repos/<org>/<repo>/pulls/<n>/reviews --jq '[.[]|select(.user.login=="<me>" and .state=="PENDING")]|length'`
-  3. Say plainly when the search hit the 100 cap, since older PRs may be missing.
+  3. Say plainly when a search returned exactly its `--limit`, since older PRs may be missing.
 - **Feedback on my own non-draft PRs:**
-  1. Per PR: `gh pr view <n> --repo <org>/<repo> --json reviewDecision,reviews,comments,commits,reviewRequests | jq ...`. Pipe to `jq`, because `gh --jq` does not accept `--arg`.
+  1. Take every non-draft PR from the full own-PR list. To keep the call count down, rerun that search with `--updated=">=<cutoff date>"`. Per PR: `gh pr view <n> --repo <org>/<repo> --json reviewDecision,reviews,comments,commits,reviewRequests | jq ...`. Pipe to `jq`, because `gh --jq` does not accept `--arg`.
   2. Keep only human reviews and comments newer than a cutoff (default: today 00:00 local). Exclude me and the Copilot reviewer.
   3. Read the review body and the inline comments (`gh api repos/<org>/<repo>/pulls/<n>/comments`) before summarizing.
 - **Merged or deploying:** `gh pr view <n> --repo <org>/<repo> --json state,mergedAt`
@@ -83,6 +83,6 @@ Do this for every item (ticket key, PR number, branch).
 
 - `grep` over `~/.claude/projects` needs the `./` prefix on the glob.
 - `gh --jq` has no `--arg`. Pipe to `jq` instead.
-- `gh search prs` caps at 100 results. Say so when it hits the cap.
+- `gh search prs` returns only 30 results unless you pass `--limit`, and it is not sorted by recency. Always pass `--limit`, and say so when a count equals the limit.
 - Keyword hits in transcripts are noisy. Check for real work before naming a session as the owner.
 - A pane title of "done" does not mean there is no pending question. Read the screen.
