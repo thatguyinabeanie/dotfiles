@@ -47,9 +47,16 @@ Do this for every item (ticket key, PR number, branch).
 - Look for panes whose last screen shows a question, a menu, or a permission prompt.
 - Never approve a permission prompt for me. Show what it wants and tell me which key to press in that pane.
 
+## 4a. Judge priority
+
+- Read `Priorities.md` in the work brain first (`WORK_BRAIN_DIR` in `~/.config/assistant/brains.conf`). Put P0 and P1 items first. Skip parked (P3) items and name them in one line so nothing is lost.
+- For items not listed there, make a call and show your reason. Signals for **probably low priority**: the Jira ticket is not in an open sprint (use the sprint query from step 1), no ticket or a placeholder ticket key (all zeros), a POC in the title, a draft with no recent activity, or a ticket in Backlog or Untriaged. The user often spins these off so an agent can sketch an implementation.
+- Signals that it **likely matters**: the ticket is in the current sprint, a human reviewer is waiting, the ticket is in Code Review or Owner Review, or someone else is blocked.
+- Never drop an item silently. Show "probably low priority" as its own short list with a one-line reason, and let me confirm or override. Rows I confirm move into the parked table in `Priorities.md` (commit and push the note).
+
 ## 5. Present, then go one item at a time
 
-1. Show one short grouped list: needs you now, waiting on others, done. Put the owning session next to each item.
+1. Show one short grouped list: needs you now (P0 and P1 first), probably low priority, waiting on others, done. Put the owning session next to each item. Name parked items in one line.
 2. Then take one item at a time: show the item and its context, give lettered options with a recommendation, ask one question, and wait.
 3. Relay my answer to the owning session by pane id:
    - `tmux send-keys -t <pane> -l "<message>"`
@@ -86,3 +93,4 @@ Do this for every item (ticket key, PR number, branch).
 - `gh search prs` returns only 30 results unless you pass `--limit`, and it is not sorted by recency. Always pass `--limit`, and say so when a count equals the limit.
 - Keyword hits in transcripts are noisy. Check for real work before naming a session as the owner.
 - A pane title of "done" does not mean there is no pending question. Read the screen.
+- In zsh, `echo "$json" | jq` corrupts JSON that contains `\n` escapes (jq fails with control-character errors). Use `printf '%s' "$json" | jq` or write to a file.
