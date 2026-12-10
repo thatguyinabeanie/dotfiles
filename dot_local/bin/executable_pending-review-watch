@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# pending-review-watch: DM yourself when GitHub reviews sit unsubmitted (macOS, work machine only).
+# A pending review is private, so nobody else sees it and it is easy to forget. This lists them and nudges hourly.
+#
+# Usage:
+#   pending-review-watch tick [--dry-run]   one check (launchd runs it every 5 minutes); --dry-run prints the DM
+#   pending-review-watch ignore <pr-url>    stop nudging about one PR's pending review
+#   pending-review-watch unignore <pr-url>
+#   pending-review-watch status             window, last DM, ignored list, current pending count
+#
+# A tick does nothing when: the vacation flag exists, it is outside the window, GitHub fails (logged), no review is
+# older than the minimum age, or the last DM is newer than the interval. Otherwise it sends ONE DM through
+# slack-self-dm that lists every pending review (pr-inbox pending). With nothing pending it clears the last-sent
+# time, so the next review gets its first nudge once it is old enough.
+#
+# Settings (environment; launchd gets them from the plist, which renders them from .chezmoidata/automations.yaml):
+#   PRW_START_HOUR 10, PRW_END_HOUR 17 (weekdays, local time; the 9:00 brief already lists pending reviews)
+#   PRW_MIN_AGE_MIN 15, PRW_INTERVAL_MIN 60
+# Test hooks: PRW_NOW (epoch seconds, replaces the clock), PRW_PR_INBOX and PRW_SLACK_DM (replace the two commands).
+# State: ${XDG_STATE_HOME:-~/.local/state}/assistant/pending-review-watch/{last-sent,ignore}
+set -Eeuo pipefail
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+
+ASSISTANT_STATE="${XDG_STATE_HOME:-$HOME/.local/state}/assistant"
+STATE_DIR="$ASSISTANT_STATE/pending-review-watch"
+LAST_SENT="$STATE_DIR/last-sent"
+IGNORE="$STATE_DIR/ignore"
+VACATION_FLAG="$ASSISTANT_STATE/vacation"   # the same flag the morning brief and brain-backup use
+START_HOUR="${PRW_START_HOUR:-10}"
+END_HOUR="${PRW_END_HOUR:-17}"
+MIN_AGE_MIN="${PRW_MIN_AGE_MIN:-15}"
+INTERVAL_MIN="${PRW_INTERVAL_MIN:-60}"
+PR_INBOX="${PRW_PR_INBOX:-pr-inbox}"
+SLACK_DM="${PRW_SLACK_DM:-slack-self-dm}"
+
+log() { printf '%s pending-review-watch: %s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$*"; }
+now_epoch() { echo "${PRW_NOW:-$(date +%s)}"; }
+
+# Reads pr-inbox JSON on stdin. Args: now, min age (minutes), ignore file, "prune" (also drop stale ignore entries) or "keep".
+# Prints the DM text when at least one review is old enough and not ignored, nothing otherwise. Python is used
+# only for the JSON; jq is aliased to jaq in interactive shells, so scripts do not rely on it.
+FILTER_PY=$(cat <<'PY'
+import datetime as dt
+import json
+import os
+import sys
+
+now, min_age, ignore_path, prune = int(sys.argv[1]), int(sys.argv[2]), sys.argv[3], sys.argv[4] == "prune"
+rows = json.load(sys.stdin)
+ignored = set(open(ignore_path).read().split()) if os.path.exists(ignore_path) else set()
+if prune and ignored:
+    # An ignore entry only matters while its review is still pending.
+    pending_urls = {r["url"] for r in rows}
+    still = ignored & pending_urls
+    if still != ignored:
+        open(ignore_path, "w").write("".join(u + "\n" for u in sorted(still)))
+
+
+def age_min(r):
+    t = dt.datetime.strptime(r["pending_created_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+    return (now - int(t.timestamp())) // 60
+
+
+def human(m):
+    return f"{m}m" if m < 60 else (f"{m // 60}h" if m < 2880 else f"{m // 1440}d")
+
+
+def plural(n, word):
+    return f"{n} {word}" + ("" if n == 1 else "s")
+
+
+keep = sorted((r for r in rows if r["url"] not in ignored and age_min(r) >= min_age), key=lambda r: r["pending_created_at"])
+if not keep:
+    sys.exit(0)
+lines = [f"You have {plural(len(keep), 'unsubmitted pending GitHub review')}:"]
+for r in keep:
+    title = r["title"].replace("[", "(").replace("]", ")")
+    lines.append(f"- [{r['repo']}#{r['number']} {title}]({r['url']}), pending {human(age_min(r))}, {plural(r['pending_comments'], 'comment')}")
+lines += ["", "To stop the nudges for one review, submit or delete it on GitHub, or run `pending-review-watch ignore <url>`."]
+print("\n".join(lines))
+PY
+)
+
+in_window() {
+  local now="$1" dow hour
+  dow=$(date -r "$now" +%u); hour=$((10#$(date -r "$now" +%H)))
+  [ "$dow" -le 5 ] && [ "$hour" -ge "$START_HOUR" ] && [ "$hour" -lt "$END_HOUR" ]
+}
+
+cmd_tick() {
+  local dry=0 now json msg last
+  [ "${1:-}" = "--dry-run" ] && dry=1
+  now=$(now_epoch)
+  if [ -e "$VACATION_FLAG" ]; then log "skip: vacation flag present"; return 0; fi
+  if ! in_window "$now"; then log "skip: outside the window (weekdays ${START_HOUR}:00-${END_HOUR}:00)"; return 0; fi
+
+  local extra=()
+  [ "$dry" -eq 1 ] && extra=(--no-prune)   # a dry run must not touch the watch file
+  if ! json=$("$PR_INBOX" pending --json ${extra[@]+"${extra[@]}"} 2>&1); then
+    log "skip: pr-inbox failed: $(printf '%s' "$json" | head -c 200 | tr '\n' ' ')"; return 0
+  fi
+  mkdir -p "$STATE_DIR"
+  if ! msg=$(printf '%s' "$json" | python3 -I -c "$FILTER_PY" "$now" "$MIN_AGE_MIN" "$IGNORE" "$([ "$dry" -eq 1 ] && echo keep || echo prune)"); then
+    log "skip: could not read pr-inbox output"; return 0
+  fi
+  if [ -z "$msg" ]; then
+    [ "$dry" -eq 1 ] || rm -f "$LAST_SENT"
+    log "nothing to nudge about"; return 0
+  fi
+  last=0; [ -s "$LAST_SENT" ] && last=$(cat "$LAST_SENT")
+  case "$last" in ''|*[!0-9]*) last=0 ;; esac
+  if [ $((now - last)) -lt $((INTERVAL_MIN * 60)) ]; then
+    log "skip: last DM was $(( (now - last) / 60 )) minutes ago (interval ${INTERVAL_MIN})"; return 0
+  fi
+  if [ "$dry" -eq 1 ]; then
+    log "dry run, this DM would be sent:"; printf '%s\n' "$msg"; return 0
+  fi
+  if "$SLACK_DM" "$msg"; then
+    echo "$now" > "$LAST_SENT"
+    log "sent one DM"
+  else
+    log "ERROR: slack-self-dm failed; will retry at the next tick"
+  fi
+  return 0
+}
+
+check_url() {
+  case "${1:-}" in
+    https://github.com/*/*/pull/[0-9]*) ;;
+    *) echo "pending-review-watch: expected a GitHub pull request URL, got: ${1:-(nothing)}" >&2; exit 2 ;;
+  esac
+}
+
+cmd_ignore() {
+  check_url "${1:-}"; mkdir -p "$STATE_DIR"
+  grep -qxF "$1" "$IGNORE" 2>/dev/null || echo "$1" >> "$IGNORE"
+  echo "ignoring $1 until its pending review is submitted or deleted"
+}
+
+cmd_unignore() {
+  check_url "${1:-}"
+  [ -f "$IGNORE" ] || { echo "not ignored: $1"; return 0; }
+  grep -vxF "$1" "$IGNORE" > "$IGNORE.tmp" || true
+  mv "$IGNORE.tmp" "$IGNORE"
+  echo "no longer ignoring $1"
+}
+
+cmd_status() {
+  local now last pending
+  now=$(now_epoch)
+  echo "window: weekdays ${START_HOUR}:00 to ${END_HOUR}:00 local; min age ${MIN_AGE_MIN} min; interval ${INTERVAL_MIN} min"
+  if [ -s "$LAST_SENT" ]; then
+    last=$(cat "$LAST_SENT"); echo "last DM: $(date -r "$last" '+%m/%d/%Y %H:%M') ($(( (now - last) / 60 )) minutes ago)"
+  else
+    echo "last DM: none since the list was last empty"
+  fi
+  [ -e "$VACATION_FLAG" ] && echo "vacation flag: present, ticks are skipped"
+  echo "ignored:"
+  if [ -s "$IGNORE" ]; then sed 's/^/  /' "$IGNORE"; else echo "  (none)"; fi
+  if pending=$("$PR_INBOX" pending --json --no-prune 2>&1); then
+    echo "pending reviews now: $(printf '%s' "$pending" | python3 -I -c 'import json,sys; print(len(json.load(sys.stdin)))')"
+  else
+    echo "pending reviews now: unknown (pr-inbox failed: $(printf '%s' "$pending" | head -c 120 | tr '\n' ' '))"
+  fi
+}
+
+case "${1:-}" in
+  tick) shift; cmd_tick "$@" ;;
+  ignore) shift; cmd_ignore "${1:-}" ;;
+  unignore) shift; cmd_unignore "${1:-}" ;;
+  status) cmd_status ;;
+  -h|--help) sed -n '2,20p' "$0" ;;
+  *) echo "usage: pending-review-watch tick [--dry-run] | ignore <url> | unignore <url> | status" >&2; exit 2 ;;
+esac

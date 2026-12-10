@@ -4,12 +4,11 @@
 <dict>
     <key>Label</key>
     <string>com.user.morning-brief</string>
-    <!-- Shipped DISABLED on purpose (12/05/2026 decision: the 6 AM brief runs as a cloud task).
-         To enable the local job: set this to false, uncomment the morning-brief row in
-         dot_config/assistant/catchup.conf, then load it:
-           launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.user.morning-brief.plist -->
+    <!-- Weekdays at 9:00 (12/10/2026: the local brief replaced the cloud brief, because only the local one can read
+         GitHub). Work machines only: the plist and its load script are ignored on home machines. The load script is
+         .chezmoiscripts/macos/run_onchange_after_958-load-morning-brief.sh.tmpl. Keep the catchup.conf row in step. -->
     <key>Disabled</key>
-    <true/>
+    <false/>
     <key>ProgramArguments</key>
     <array>
         <string>{{ .chezmoi.homeDir }}/.local/bin/job-catchup</string>
@@ -29,7 +28,7 @@
             <key>Weekday</key>
             <integer>1</integer>
             <key>Hour</key>
-            <integer>6</integer>
+            <integer>9</integer>
             <key>Minute</key>
             <integer>0</integer>
         </dict>
@@ -37,7 +36,7 @@
             <key>Weekday</key>
             <integer>2</integer>
             <key>Hour</key>
-            <integer>6</integer>
+            <integer>9</integer>
             <key>Minute</key>
             <integer>0</integer>
         </dict>
@@ -45,7 +44,7 @@
             <key>Weekday</key>
             <integer>3</integer>
             <key>Hour</key>
-            <integer>6</integer>
+            <integer>9</integer>
             <key>Minute</key>
             <integer>0</integer>
         </dict>
@@ -53,7 +52,7 @@
             <key>Weekday</key>
             <integer>4</integer>
             <key>Hour</key>
-            <integer>6</integer>
+            <integer>9</integer>
             <key>Minute</key>
             <integer>0</integer>
         </dict>
@@ -61,7 +60,7 @@
             <key>Weekday</key>
             <integer>5</integer>
             <key>Hour</key>
-            <integer>6</integer>
+            <integer>9</integer>
             <key>Minute</key>
             <integer>0</integer>
         </dict>

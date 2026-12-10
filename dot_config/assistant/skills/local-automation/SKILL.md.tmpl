@@ -60,7 +60,7 @@ Model: `brain_distill.enabled` and `.schedule` in `.chezmoidata/automations.yaml
 3. In the load script, render the values into a comment so toggling changes the script and reruns it:
    `# brain_distill enabled/schedule: {{ "{{ .brain_distill.enabled }} {{ .brain_distill.schedule }}" }}`.
 4. Always `bootout` first, then `bootstrap` only inside `{{ "{{ if .<data>.enabled }}" }}`.
-5. If the job has a `catchup.conf` row but is off, comment the row out too (see `morning-brief` there).
+5. If the job has a `catchup.conf` row but is off, comment the row out too, with the reason and date.
 
 ### Work-only jobs
 

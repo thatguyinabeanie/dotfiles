@@ -986,8 +986,10 @@
 .local/bin/job-catchup
 .local/bin/morning-brief
 .local/bin/note-capture
+.local/bin/pr-inbox
 .local/bin/reminder-pickup
 .local/bin/self-reflect
+.local/bin/slack-self-dm
 .local/bin/tv-sesh-tree
 .local/bin/unanswered-scan
 .local/lib/brain_cards.py
@@ -1073,7 +1075,6 @@ Library/LaunchAgents/com.user.ensure-obsidian.plist
 Library/LaunchAgents/com.user.goal-checkup.plist
 Library/LaunchAgents/com.user.job-catchup.plist
 Library/LaunchAgents/com.user.mise-upgrade.plist
-Library/LaunchAgents/com.user.morning-brief.plist
 Library/LaunchAgents/com.user.reminder-pickup.plist
 Library/LaunchAgents/com.user.self-reflect.daily.plist
 Library/LaunchAgents/com.user.self-reflect.monthly.plist

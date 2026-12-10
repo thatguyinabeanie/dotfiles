@@ -141,6 +141,10 @@ ccr() {
   pr_head=${pr_info##*$'\t'}
   branch="$pr_head"
 
+  # Watch this PR so a pending review left behind here is found later: GitHub search cannot see
+  # a pending review on someone else's PR. Best effort, never blocks the review.
+  command -v pr-inbox >/dev/null && pr-inbox pending-watch add "$pr_url" || true
+
   # Fetch first so a branch that only exists on origin, or a stale local copy, is current.
   if ! _gwt_fetch_branch "$main_root" "$branch"; then
     # Without this, gwts would plant a fresh branch off HEAD and we'd review the wrong code.

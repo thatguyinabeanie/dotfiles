@@ -14,9 +14,11 @@ mise-upgrade|1|10:00|*|$HOME/.local/bin/mise upgrade --yes
 # powered-off Mac boots; habits runs at 12:xx and 21:xx, and its row uses the later time.
 collect-agent-sessions|*|06:40|*|$HOME/.local/bin/brain-auto collect agent-sessions
 collect-habits|*|21:35|*|$HOME/.local/bin/brain-auto collect habits
-# morning-brief is OFF on purpose (12/05/2026: the 6 AM brief runs as a cloud task, so a local DM would double up).
-# To enable the local job, uncomment this row, set Disabled to false in com.user.morning-brief.plist.tmpl, and load it.
-# morning-brief|1-5|06:00|*|$HOME/.local/bin/morning-brief --send
+# morning-brief (12/10/2026): the local brief replaces the cloud brief, because only the local one can read GitHub.
+# Work machines only (the plist is ignored on home machines). Keep 09:00 in step with its plist.
+{{ if .WORK_ENVIRONMENT -}}
+morning-brief|1-5|09:00|*|$HOME/.local/bin/morning-brief --send
+{{ end -}}
 brain-distill|*|18:00|*|$HOME/.local/bin/brain-auto distill --scheduled
 # Weekly secret scan of this machine's brain. On findings it exits 1, gets no stamp, and is rerun at the next
 # hourly check until a clean run; the script sends its banner only when the findings change.

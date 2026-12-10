@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+{{- if and (eq .chezmoi.os "darwin") (eq .WORK_ENVIRONMENT true) }}
+# Load the morning-brief LaunchAgent (work machines only). Weekdays at 9:00 through job-catchup.
+# Reruns when the plist changes. To turn the brief off, set Disabled to true in the plist template, comment the
+# morning-brief row in dot_config/assistant/catchup.conf.tmpl, and remove the bootstrap line below.
+# plist hash: {{ include "Library/LaunchAgents/com.user.morning-brief.plist.tmpl" | sha256sum }}
+set -euo pipefail
+
+plist="{{ .chezmoi.homeDir }}/Library/LaunchAgents/com.user.morning-brief.plist"
+domain="gui/$(id -u)"
+
+mkdir -p "{{ .chezmoi.homeDir }}/.local/log" "{{ .chezmoi.homeDir }}/.local/state/assistant"
+# bootout first so a changed schedule is picked up; ignore "not loaded".
+launchctl bootout "$domain/com.user.morning-brief" 2>/dev/null || true
+launchctl bootstrap "$domain" "$plist"
+echo "⏳ morning-brief scheduled (weekdays at 9:00 via job-catchup)"
+{{- end }}

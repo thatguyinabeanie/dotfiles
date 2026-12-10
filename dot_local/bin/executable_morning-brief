@@ -12,7 +12,7 @@
 #   --model     override the model (default: MB_MODEL, else sonnet)
 #
 # How it works: bash gathers the local data with no AI (sprint, availability, holidays, top
-# priorities, review baseline, live GitHub review requests, last week's goal check-up on
+# priorities, review baseline, live GitHub pull request lists (pr-inbox), last week's goal check-up on
 # Mondays). ONE headless Claude call then reads Calendar, Gmail, and Slack (read-only tools)
 # and writes the brief. In --send mode that call may also use the single Slack send tool.
 #
@@ -27,7 +27,7 @@
 #   MB_SLACK_URL       workspace URL for permalinks, for example https://example.slack.com
 #   MB_SLACK_CHANNELS  space-separated ID=label pairs to scan for incidents
 #   MB_GMAIL_LABEL     Gmail label with the mail that needs attention
-#   MB_GH_OWNER        GitHub org or user to search for review requests
+#   MB_GH_OWNER        GitHub org or user to limit the pull request searches to
 #   MB_SERVICES        comma-separated vendor services you depend on; status-feed incidents for other
 #                      services are left out (channels with ID=label where label has "incident" are not filtered)
 #   MB_SPRINT_FILE, MB_RADAR_FILE, MB_HOLIDAYS_FILE, MB_JIRA_FILE, MB_TODO_FILE, MB_GOALS_FILE
@@ -41,26 +41,22 @@ set -Eeuo pipefail
 export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 
 # PreToolUse hook for the Slack send tool (called by Claude Code, not by hand): "morning-brief --guard-send".
-# Hard guard behind the prompt rule. It allows the send only when channel_id is exactly MB_SLACK_USER_ID
-# (your own DM) and only once per run. Anything else, including a parse failure, exits 2, which blocks the call.
-# An allowed send also writes today's marker so a catch-up run cannot send a second brief.
+# The check itself (send only to MB_SLACK_USER_ID, once per run, anything else or a parse failure exits 2) lives in
+# slack-self-dm --guard, shared with that tool. This wrapper adds the brief's own part: an allowed send writes
+# today's marker so a catch-up run cannot send a second brief. If the shared guard is missing, block (fail closed).
 if [ "${1:-}" = "--guard-send" ]; then
   _state="${XDG_STATE_HOME:-$HOME/.local/state}/assistant"
-  _want="${MB_SLACK_USER_ID:-}"
-  _got=$(python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("tool_input",{}).get("channel_id",""))' 2>/dev/null) || _got=""
-  _glog() { printf '%s morning-brief: guard-send %s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$*" >> "$_state/morning-brief.log"; }
-  if [ -z "$_want" ] || [ "$_got" != "$_want" ]; then
-    _glog "BLOCKED: target is not the configured self-DM"
-    echo "morning-brief: blocked, the only allowed Slack target is your own DM" >&2; exit 2
+  _guard="$(cd "$(dirname "$0")" && pwd)/slack-self-dm"
+  [ -x "$_guard" ] || _guard="$HOME/.local/bin/slack-self-dm"
+  if [ ! -x "$_guard" ]; then
+    printf '%s morning-brief: guard-send BLOCKED: slack-self-dm guard not found\n' "$(date +%Y-%m-%dT%H:%M:%S)" >> "$_state/morning-brief.log"
+    echo "morning-brief: blocked, slack-self-dm guard not found" >&2; exit 2
   fi
-  if [ -n "${MB_SEND_COUNTER:-}" ] && [ -e "$MB_SEND_COUNTER" ]; then
-    _glog "BLOCKED: second send in one run"
-    echo "morning-brief: blocked, one message per run" >&2; exit 2
+  if SLACK_SELF_DM_TAG=morning-brief SLACK_SELF_DM_LOG="$_state/morning-brief.log" "$_guard" --guard; then
+    : > "$_state/morning-brief.sent-$(date +%Y-%m-%d)"
+    exit 0
   fi
-  [ -n "${MB_SEND_COUNTER:-}" ] && : > "$MB_SEND_COUNTER"
-  : > "$_state/morning-brief.sent-$(date +%Y-%m-%d)"
-  _glog "allowed: self-DM, marker written"
-  exit 0
+  exit 2
 fi
 
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/morning-brief"
@@ -206,17 +202,22 @@ block_jira() {
   grep -E '\| (Code Review|Owner Review) \|' "$MB_JIRA_FILE" | unwiki | sed -E 's/\]\(([^)]*)\)/ <\1>/g; s/\[//g' | cut -c1-330 | head -12
 }
 
-block_github() {
-  command -v gh >/dev/null 2>&1 || { echo "## Live pull requests: gh not available (unverified)"; return 0; }
-  local owner=() out
-  [ -n "${MB_GH_OWNER:-}" ] && owner=(--owner "$MB_GH_OWNER")
-  if out=$(gh search prs --review-requested=@me --state=open "${owner[@]}" --limit 15 \
-      --json repository,number,title,url,isDraft -q '.[] | select(.isDraft|not) | "- \(.repository.nameWithOwner)#\(.number) \(.title) <\(.url)>"' 2>&1); then
-    echo "## Live pull requests waiting on your review (gh, as of $TODAY)"
-    [ -n "$out" ] && echo "$out" | cut -c1-240 || echo "(none)"
+# One block per pr-inbox view. MB_GH_OWNER limits the searches to one org or user. A failure shows up as an
+# "(unverified)" line so the brief never presents a missing list as an empty one.
+gh_block() {
+  local title="$1" view="$2" out
+  if ! command -v pr-inbox >/dev/null 2>&1; then echo "## ${title}: pr-inbox not available (unverified)"; return 0; fi
+  if out=$(PR_INBOX_OWNER="${MB_GH_OWNER:-}" pr-inbox "$view" 2>&1); then
+    echo "## ${title} (gh, as of $TODAY)"
+    printf '%s\n' "$out" | cut -c1-300
   else
-    echo "## Live pull requests: gh search failed (unverified): $(echo "$out" | head -c 160 | tr '\n' ' ')"
+    echo "## ${title}: gh failed (unverified): $(echo "$out" | head -c 160 | tr '\n' ' ')"
   fi
+}
+block_github() {
+  gh_block "Your pull requests" mine; echo
+  gh_block "Pull requests waiting on your review" to-review; echo
+  gh_block "Your unsubmitted pending reviews" pending
 }
 
 block_goals() {
@@ -252,7 +253,7 @@ ${DATA}"
 CAL=mcp__claude_ai_Google_Calendar
 GM=mcp__claude_ai_Gmail
 SL=mcp__claude_ai_Slack
-ALLOW="${CAL}__list_events,${CAL}__get_event,${CAL}__list_calendars,${GM}__search_threads,${GM}__get_thread,${SL}__slack_read_channel,${SL}__slack_read_thread"
+ALLOW="${CAL}__list_events,${CAL}__get_event,${CAL}__list_calendars,${GM}__search_threads,${GM}__get_thread,${SL}__slack_read_channel,${SL}__slack_read_thread,${SL}__slack_search_public_and_private"
 # Second guard: every write tool of these connectors is also listed as disallowed. The one send tool
 # is allowed only in --send mode, and the prompt pins its target to the user's own ID.
 DENY="${CAL}__create_event,${CAL}__update_event,${CAL}__delete_event,${CAL}__respond_to_event,${GM}__send_message,${GM}__reply,${GM}__forward,${GM}__create_draft,${GM}__update_draft,${GM}__delete_draft,${GM}__label_message,${GM}__label_thread,${GM}__unlabel_message,${GM}__unlabel_thread,${GM}__update_message_labels,${GM}__trash_message,${GM}__trash_thread,${GM}__create_label,${GM}__delete_label,${GM}__update_label,${GM}__mark_message_spam,${GM}__mark_thread_spam,${SL}__slack_send_message_draft,${SL}__slack_schedule_message,${SL}__slack_create_canvas,${SL}__slack_update_canvas"

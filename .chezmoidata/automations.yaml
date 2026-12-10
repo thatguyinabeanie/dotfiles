@@ -29,3 +29,19 @@ brain_distill:
     backend: claude
     model: haiku
     max_budget_usd: 0.50
+
+# pending_review_watch: DMs you on Slack when GitHub reviews sit unsubmitted (`pending-review-watch tick`).
+# Work machines only. launchd runs it every 5 minutes (StartInterval, not a catchup.conf row, like reminders-tick);
+# the script itself limits when it speaks.
+# Rendered into:
+#   - Library/LaunchAgents/com.user.pending-review-watch.plist.tmpl   -> PRW_* environment variables, Disabled key
+#   - .chezmoiscripts/macos/run_onchange_after_957-load-pending-review-watch.sh.tmpl -> reloads the job when these change
+pending_review_watch:
+  enabled: true
+  # Local hours, weekdays only. It starts at 10 because the 9:00 morning brief already lists pending reviews.
+  start_hour: 10
+  end_hour: 17
+  # A pending review younger than this is still being written.
+  min_age_minutes: 15
+  # At most one DM per this many minutes while reviews stay pending.
+  interval_minutes: 60

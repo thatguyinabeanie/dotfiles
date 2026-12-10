@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+{{- if and (eq .chezmoi.os "darwin") (eq .WORK_ENVIRONMENT true) }}
+# Load the pending-review-watch LaunchAgent (work machines only) when pending_review_watch.enabled is true;
+# otherwise boot it out. Reruns when the plist or its settings change.
+# plist hash: {{ include "Library/LaunchAgents/com.user.pending-review-watch.plist.tmpl" | sha256sum }}
+# The plist hash covers the template, not its data, so hash the values the plist renders from.
+# pending_review_watch enabled/start/end/min_age/interval: {{ .pending_review_watch.enabled }} {{ .pending_review_watch.start_hour }} {{ .pending_review_watch.end_hour }} {{ .pending_review_watch.min_age_minutes }} {{ .pending_review_watch.interval_minutes }}
+set -euo pipefail
+
+domain="gui/$(id -u)"
+
+# Always drop any loaded copy first; "not loaded" is fine (never loaded, or already disabled).
+launchctl bootout "$domain/com.user.pending-review-watch" 2>/dev/null || true
+
+{{ if .pending_review_watch.enabled -}}
+plist="{{ .chezmoi.homeDir }}/Library/LaunchAgents/com.user.pending-review-watch.plist"
+tool="{{ .chezmoi.homeDir }}/.local/bin/pending-review-watch"
+
+# A missing script must not break apply: warn and stop.
+if [ ! -x "$tool" ]; then
+  echo "WARNING: $tool is missing; not loading pending-review-watch. Re-run apply." >&2
+  exit 0
+fi
+mkdir -p "{{ .chezmoi.homeDir }}/.local/log" "{{ .chezmoi.homeDir }}/.local/state/assistant"
+launchctl bootstrap "$domain" "$plist"
+echo "⏳ pending-review-watch scheduled (every 5 minutes; weekdays {{ .pending_review_watch.start_hour }}:00 to {{ .pending_review_watch.end_hour }}:00)"
+{{- else -}}
+echo "pending-review-watch is disabled (pending_review_watch.enabled is false); not loaded"
+{{- end }}
+{{- end }}

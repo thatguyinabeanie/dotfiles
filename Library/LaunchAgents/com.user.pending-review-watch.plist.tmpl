@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.user.pending-review-watch</string>
+    <!-- Rendered from pending_review_watch.enabled in .chezmoidata/automations.yaml. This only stops launchd
+         loading the job; the load script also boots it out when disabled. -->
+    <key>Disabled</key>
+    {{ if .pending_review_watch.enabled }}<false/>{{ else }}<true/>{{ end }}
+    <key>ProgramArguments</key>
+    <array>
+        <string>{{ .chezmoi.homeDir }}/.local/bin/pending-review-watch</string>
+        <string>tick</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>HOME</key>
+        <string>{{ .chezmoi.homeDir }}</string>
+        <key>PATH</key>
+        <string>{{ .chezmoi.homeDir }}/.local/bin:{{ .chezmoi.homeDir }}/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+        <key>PRW_START_HOUR</key>
+        <string>{{ .pending_review_watch.start_hour }}</string>
+        <key>PRW_END_HOUR</key>
+        <string>{{ .pending_review_watch.end_hour }}</string>
+        <key>PRW_MIN_AGE_MIN</key>
+        <string>{{ .pending_review_watch.min_age_minutes }}</string>
+        <key>PRW_INTERVAL_MIN</key>
+        <string>{{ .pending_review_watch.interval_minutes }}</string>
+    </dict>
+    <!-- Every 5 minutes. A missed interval is not caught up after sleep (man launchd.plist), which is fine:
+         the next tick looks at the same state. -->
+    <key>StartInterval</key>
+    <integer>300</integer>
+    <key>RunAtLoad</key>
+    <false/>
+    <key>StandardOutPath</key>
+    <string>{{ .chezmoi.homeDir }}/.local/log/pending-review-watch.log</string>
+    <key>StandardErrorPath</key>
+    <string>{{ .chezmoi.homeDir }}/.local/log/pending-review-watch.log</string>
+</dict>
+</plist>

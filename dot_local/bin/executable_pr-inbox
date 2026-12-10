@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""pr-inbox: read-only view of your GitHub pull requests that need attention (uses the gh CLI).
+
+Usage:
+  pr-inbox pending [--json] [--no-prune]   your unsubmitted (pending) reviews
+  pr-inbox pending-watch add <pr-url>      remember a PR so its pending review is found even when no search can see it
+  pr-inbox mine [--json]                   your open PRs: ready to merge, waiting on you, waiting on reviewers
+  pr-inbox to-review [--json]              others' PRs that need your review (requested, or new commits since you reviewed)
+
+Why a watch file: GitHub search cannot see a pending review on someone else's PR unless you are its author, a
+requested reviewer, or a commenter ("reviewed-by" ignores pending reviews). Every review launched with `ccr` adds the
+PR here, and `pending` checks those PRs directly. An entry is dropped when the PR is closed or merged, or when it has
+no pending review and is older than one day (so a review that was just launched and has not posted yet is kept).
+`--no-prune` leaves the file untouched (used by dry runs).
+
+Settings (environment):
+  PR_INBOX_OWNER   limit searches to one GitHub org or user (the morning brief passes MB_GH_OWNER)
+State: ${XDG_STATE_HOME:-~/.local/state}/assistant/pr-inbox/watch (one "epoch<TAB>url" per line)
+Exit: non-zero with a one-line message on stderr when gh fails. Nothing here writes to GitHub.
+"""
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "assistant" / "pr-inbox"
+WATCH = STATE_DIR / "watch"
+WATCH_MAX_AGE = 24 * 3600
+PAGE = 25
+PR_URL = re.compile(r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/([0-9]+)/?$")
+
+# Everything the three views need, in one fragment. Pending reviews are private to their author, so
+# the "pend" alias only ever returns the viewer's own.
+LIGHT_FIELDS = """
+  url number title isDraft state
+  repository { nameWithOwner }
+  author { login __typename }
+  pend: reviews(states: PENDING, first: 5) { nodes { createdAt comments { totalCount } } }
+"""
+# The heavy set is only for "mine" and "to-review" (fewer PRs); "pending" scans many PRs and stays light,
+# because GitHub answers 502 when a large page asks for nested threads and comments on every PR.
+HEAVY_FIELDS = LIGHT_FIELDS + """
+  reviewDecision mergeable
+  commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state } } } }
+  reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on User { login } } } }
+  reviewThreads(first: 100) { nodes { isResolved comments(last: 1) { nodes { author { login } } } } }
+  comments(last: 20) { nodes { createdAt author { login __typename } } }
+  reviews(last: 50) { nodes { state submittedAt author { login __typename } } }
+"""
+
+
+def search_query(fields):
+    return ("query($q:String!,$n:Int!,$after:String){search(query:$q,type:ISSUE,first:$n,after:$after)"
+            "{pageInfo{hasNextPage endCursor} nodes{... on PullRequest{" + fields + "}}}}")
+
+
+class GhError(Exception):
+    pass
+
+
+def gh_graphql(query, **variables):
+    cmd = ["gh", "api", "graphql", "-f", "query=" + query]
+    for key, value in variables.items():
+        if value is None:
+            continue
+        # -F types numbers, -f keeps strings (a search string must stay a string).
+        cmd += ["-F" if isinstance(value, int) else "-f", f"{key}={value}"]
+    # GitHub answers 502 or drops the connection now and then; retry twice before reporting a failure.
+    for attempt in range(3):
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise GhError(f"gh failed: {exc}")
+        # GraphQL can return partial data plus errors; treat any error as failure so nothing is silently dropped.
+        try:
+            body = json.loads(proc.stdout) if proc.stdout.strip() else {}
+        except ValueError:
+            body = {}
+        if proc.returncode == 0 and not body.get("errors") and "data" in body:
+            break
+        detail = (proc.stderr or proc.stdout or "no output").strip().replace("\n", " ")[:160]
+        transient = re.search(r"HTTP 50[0-9]|timeout|TLS|connection|EOF", detail, re.I)
+        if attempt == 2 or not transient:
+            raise GhError(f"gh failed: {detail}")
+        time.sleep(2 * (attempt + 1))
+    return body["data"]
+
+
+def viewer_login():
+    try:
+        proc = subprocess.run(["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise GhError(f"gh failed: {exc}")
+    login = proc.stdout.strip()
+    if proc.returncode != 0 or not login:
+        raise GhError("gh failed: could not read your login (gh api user): " + (proc.stderr.strip()[:120] or "empty"))
+    return login
+
+
+def search_prs(qualifiers, fields):
+    """All PR nodes for one search, following pagination."""
+    owner = os.environ.get("PR_INBOX_OWNER", "").strip()
+    query = "is:pr " + qualifiers + (f" user:{owner}" if owner else "")
+    nodes, after = [], None
+    while True:
+        data = gh_graphql(search_query(fields), q=query, n=PAGE, after=after)["search"]
+        nodes += [n for n in data["nodes"] if n and n.get("url")]
+        if not data["pageInfo"]["hasNextPage"]:
+            return nodes
+        after = data["pageInfo"]["endCursor"]
+
+
+def search_union(fields, *qualifier_list):
+    seen = {}
+    for qualifiers in qualifier_list:
+        for node in search_prs(qualifiers, fields):
+            seen.setdefault(node["url"], node)
+    return list(seen.values())
+
+
+def parse_pr_url(url):
+    match = PR_URL.match(url.strip())
+    return (match.group(1), match.group(2), int(match.group(3))) if match else None
+
+
+def fetch_prs_by_url(urls, fields):
+    """Direct lookups for the watch list. Returns {url: node or None}; None means GitHub could not find it."""
+    result = {}
+    todo = [(u, parse_pr_url(u)) for u in urls]
+    todo = [(u, p) for u, p in todo if p]
+    for start in range(0, len(todo), 10):
+        chunk = todo[start:start + 10]
+        parts = [
+            f'p{i}: repository(owner: "{o}", name: "{r}") {{ pullRequest(number: {n}) {{ {fields} }} }}'
+            for i, (_, (o, r, n)) in enumerate(chunk)
+        ]
+        try:
+            data = gh_graphql("query { " + " ".join(parts) + " }")
+        except GhError:
+            # One missing repo fails the whole query; retry one by one so the rest still resolve.
+            data = {}
+            for i, (_, (o, r, n)) in enumerate(chunk):
+                try:
+                    data.update({f"p{i}": gh_graphql(f'query {{ p{i}: repository(owner: "{o}", name: "{r}") {{ pullRequest(number: {n}) {{ {fields} }} }} }}')[f"p{i}"]})
+                except GhError:
+                    data[f"p{i}"] = None
+        for i, (url, _) in enumerate(chunk):
+            repo = data.get(f"p{i}")
+            result[url] = repo["pullRequest"] if repo else None
+    return result
+
+
+# ---- watch file ---------------------------------------------------------------------------------
+
+def read_watch():
+    entries = []
+    if WATCH.exists():
+        for line in WATCH.read_text().splitlines():
+            epoch, _, url = line.partition("\t")
+            if epoch.isdigit() and parse_pr_url(url):
+                entries.append((int(epoch), url.strip()))
+    return entries
+
+
+def write_watch(entries):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = WATCH.with_suffix(".tmp")
+    tmp.write_text("".join(f"{e}\t{u}\n" for e, u in entries))
+    tmp.replace(WATCH)
+
+
+def watch_add(url):
+    url = url.strip().rstrip("/")
+    if not parse_pr_url(url):
+        die(f"not a GitHub pull request URL: {url}", 2)
+    entries = read_watch()
+    if any(u == url for _, u in entries):
+        return
+    write_watch(entries + [(int(time.time()), url)])
+
+
+# ---- helpers --------------------------------------------------------------------------------------
+
+def die(message, code=1):
+    print(f"pr-inbox: {message}", file=sys.stderr)
+    sys.exit(code)
+
+
+def is_bot(author):
+    login = (author or {}).get("login") or ""
+    return (author or {}).get("__typename") == "Bot" or login.endswith("[bot]")
+
+
+def login_of(author):
+    return ((author or {}).get("login") or "ghost").lower()
+
+
+def local_date(iso):
+    when = dt.datetime.strptime(iso, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).astimezone()
+    return when.strftime("%m/%d/%Y %H:%M")
+
+
+def ref(node):
+    return f"{node['repository']['nameWithOwner']}#{node['number']}"
+
+
+def bullet(node, detail):
+    return f"- {ref(node)} {node['title']} <{node['url']}> ({detail})"
+
+
+def emit(rows, as_json, empty="(none)"):
+    if as_json:
+        print(json.dumps(rows, indent=1))
+    elif rows:
+        print("\n".join(r["line"] for r in rows))
+    else:
+        print(empty)
+
+
+# ---- pending ------------------------------------------------------------------------------------
+
+def cmd_pending(as_json, prune):
+    watch = read_watch()
+    found = {n["url"]: n for n in search_union(
+        LIGHT_FIELDS, "is:open involves:@me", "is:open review-requested:@me", "is:open reviewed-by:@me")}
+    direct = fetch_prs_by_url([u for _, u in watch], LIGHT_FIELDS)
+    for url, node in direct.items():
+        if node and node.get("state") == "OPEN":
+            found.setdefault(node["url"], node)
+
+    rows = []
+    for node in found.values():
+        pend = node["pend"]["nodes"]
+        if not pend:
+            continue
+        first = min(pend, key=lambda p: p["createdAt"])
+        count = sum(p["comments"]["totalCount"] for p in pend)
+        author = (node.get("author") or {}).get("login") or "ghost"
+        rows.append({
+            "url": node["url"], "repo": node["repository"]["nameWithOwner"], "number": node["number"],
+            "title": node["title"], "author": author, "pending_created_at": first["createdAt"],
+            "pending_comments": count,
+            "line": bullet(node, f"by {author}, pending since {local_date(first['createdAt'])}, {count} comment{'s' if count != 1 else ''}"),
+        })
+    rows.sort(key=lambda r: r["pending_created_at"])
+
+    if prune:
+        now = time.time()
+        keep = []
+        for epoch, url in watch:
+            node = direct.get(url)
+            if node is None:
+                # Lookup failed (or the PR is gone): keep it for a week in case it was a hiccup, then drop it.
+                if time.time() - epoch <= 7 * WATCH_MAX_AGE:
+                    keep.append((epoch, url))
+            elif node.get("state") != "OPEN":
+                continue
+            elif not node["pend"]["nodes"] and now - epoch > WATCH_MAX_AGE:
+                continue
+            else:
+                keep.append((epoch, url))
+        if keep != watch:
+            write_watch(keep)
+    emit(rows, as_json)
+
+
+# ---- mine ---------------------------------------------------------------------------------------
+
+def waiting_reason(node, me):
+    """Why this PR needs the author's reply, or None."""
+    if node["reviewDecision"] == "CHANGES_REQUESTED":
+        return "changes requested"
+    for thread in node["reviewThreads"]["nodes"]:
+        last = (thread["comments"]["nodes"] or [None])[-1]
+        if not thread["isResolved"] and last and login_of(last.get("author")) != me:
+            return "unresolved review thread"
+    commit = (node["commits"]["nodes"] or [None])[-1]
+    mine_at = commit["commit"]["committedDate"] if commit else ""
+    reviews = [r for r in node["reviews"]["nodes"] if r["state"] != "PENDING" and r.get("submittedAt")]
+    for item in [c["createdAt"] for c in node["comments"]["nodes"] if login_of(c.get("author")) == me] + \
+                [r["submittedAt"] for r in reviews if login_of(r.get("author")) == me]:
+        mine_at = max(mine_at, item)
+    for comment in node["comments"]["nodes"]:
+        if login_of(comment.get("author")) != me and not is_bot(comment.get("author")) and comment["createdAt"] > mine_at:
+            return "new comment since your last update"
+    for review in reviews:
+        if login_of(review.get("author")) != me and not is_bot(review.get("author")) and review["submittedAt"] > mine_at:
+            return "new review since your last update"
+    return None
+
+
+def cmd_mine(as_json):
+    me = viewer_login().lower()
+    ready, waiting, others = [], [], []
+    for node in search_prs("author:@me is:open", HEAVY_FIELDS):
+        if node["isDraft"]:
+            continue
+        commit = (node["commits"]["nodes"] or [None])[-1]
+        ci = ((commit or {}).get("commit", {}).get("statusCheckRollup") or {}).get("state") or "NONE"
+        base = {"url": node["url"], "repo": node["repository"]["nameWithOwner"], "number": node["number"], "title": node["title"]}
+        if node["reviewDecision"] == "APPROVED":
+            ready.append({**base, "ci": ci, "mergeable": node["mergeable"],
+                          "line": bullet(node, f"ready to merge: approved, CI {ci}, {node['mergeable']}")})
+            continue
+        reason = waiting_reason(node, me)
+        if reason:
+            waiting.append({**base, "reason": reason, "line": bullet(node, f"waiting on you: {reason}")})
+        else:
+            others.append({**base, "line": f"{ref(node)} <{node['url']}>"})
+    if as_json:
+        print(json.dumps({"ready_to_merge": ready, "waiting_on_you": waiting, "waiting_on_reviewers": others}, indent=1))
+        return
+    lines = [r["line"] for r in ready + waiting]
+    if others:
+        lines.append(f"- waiting on reviewers ({len(others)}): " + ", ".join(o["line"] for o in others))
+    print("\n".join(lines) if lines else "(none)")
+
+
+# ---- to-review ----------------------------------------------------------------------------------
+
+def cmd_to_review(as_json):
+    me = viewer_login().lower()
+    rows = []
+    for node in search_union(HEAVY_FIELDS, "is:open review-requested:@me", "is:open reviewed-by:@me"):
+        if node["isDraft"] or login_of(node.get("author")) == me:
+            continue
+        requested = any(
+            (r["requestedReviewer"] or {}).get("__typename") == "User" and login_of(r["requestedReviewer"]) == me
+            for r in node["reviewRequests"]["nodes"])
+        mine = [r["submittedAt"] for r in node["reviews"]["nodes"]
+                if r["state"] != "PENDING" and r.get("submittedAt") and login_of(r.get("author")) == me]
+        commit = (node["commits"]["nodes"] or [None])[-1]
+        pushed_since = bool(mine and commit and commit["commit"]["committedDate"] > max(mine))
+        if requested:
+            reason = "review requested from you" + (" again" if mine else "")
+        elif pushed_since:
+            reason = "new commits since your review"
+        else:
+            continue
+        rows.append({"url": node["url"], "repo": node["repository"]["nameWithOwner"], "number": node["number"],
+                     "title": node["title"], "author": (node.get("author") or {}).get("login") or "ghost",
+                     "reason": reason, "line": bullet(node, reason)})
+    emit(rows, as_json)
+
+
+def main(argv):
+    args = argv[1:]
+    as_json = "--json" in args
+    pos = [a for a in args if not a.startswith("--")]
+    try:
+        if pos[:1] == ["pending"]:
+            cmd_pending(as_json, "--no-prune" not in args)
+        elif pos[:2] == ["pending-watch", "add"] and len(pos) == 3:
+            watch_add(pos[2])
+        elif pos[:1] == ["mine"]:
+            cmd_mine(as_json)
+        elif pos[:1] == ["to-review"]:
+            cmd_to_review(as_json)
+        else:
+            print(__doc__.split("\n\n")[0] + "\n\n" + __doc__.split("\n\n")[1], file=sys.stderr)
+            return 2
+    except GhError as exc:
+        die(str(exc))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
