@@ -89,8 +89,8 @@ source "{{ $zshAutosuggPath }}"
 {{- end }}
 
 {{- $zshOnePasswordEnv := printf "%s/.config/zsh/onepassword-env.zsh" .chezmoi.homeDir }}
-{{- if stat $zshOnePasswordEnv }}
-# 1Password environment configuration
+{{- if and (ne .WORK_ENVIRONMENT true) (stat $zshOnePasswordEnv) }}
+# 1Password environment configuration (home only: no 1Password on the work Mac)
 source "{{ $zshOnePasswordEnv }}"
 {{- end }}
 

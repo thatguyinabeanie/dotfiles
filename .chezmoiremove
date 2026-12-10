@@ -5,3 +5,7 @@ Library/LaunchAgents/com.user.collect-git-activity.plist
 # Raycast stops listing them. https://www.chezmoi.io/reference/special-files/chezmoiremove/
 .local/share/raycast-scripts/review-pr.sh
 .local/share/raycast-scripts/start-ticket.sh
+# No 1Password on the work Mac (12/10/2026): delete the copy applied before .chezmoiignore gated its folder.
+{{- if eq .WORK_ENVIRONMENT true }}
+.config/1Password/ssh/agent.toml
+{{- end }}

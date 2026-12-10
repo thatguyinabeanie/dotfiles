@@ -183,6 +183,8 @@ dev_tools:
   # Security
   - name: 1password-cli
     installer: [mise]
+    install: false
+    description: "No 1Password on the work Mac (12/10/2026). Home gets `op` from the 1password-cli cask in applications.yaml"
 
   # Reminders engine (macOS alert dialogs with buttons; tap: vjeantet/tap in taps.yaml)
   # Parked as of 12/05/2026: `brew install alerter` fails with "Xcode (26.2) is too outdated,

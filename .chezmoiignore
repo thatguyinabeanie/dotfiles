@@ -78,6 +78,13 @@ Library/LaunchAgents/com.user.reminder-pickup.plist
 .chezmoiscripts/macos/956-load-reminder-pickup.sh
 {{- end }}
 
+# 1Password runs only on home machines; the work Mac has no 1Password setup at all (12/10/2026).
+# .chezmoiremove deletes the copy already applied on a work Mac. The zsh 1Password files render
+# empty on work instead (chezmoi deletes empty targets; it never removes a path ignored by name).
+{{- if eq .WORK_ENVIRONMENT true }}
+.config/1Password
+{{- end }}
+
 # work dash (gh-dash config and the `dash` tmuxinator project) runs only on work machines
 {{- if ne .WORK_ENVIRONMENT true }}
 .config/gh-dash

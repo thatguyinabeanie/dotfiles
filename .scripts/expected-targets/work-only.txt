@@ -1,9 +1,11 @@
 .chezmoiscripts/macos/953-load-brain-secret-scan.sh
 .chezmoiscripts/macos/958-load-morning-brief.sh
 .chezmoiscripts/macos/959-load-tech-radar.sh
+.claude/skills/attention-sweep
 .claude/skills/jira-epic-breakdown
 .claude/skills/jira-tickets
 .claude/skills/tech-radar
+.config/assistant/skills/attention-sweep/SKILL.md
 .config/assistant/skills/jira-epic-breakdown/SKILL.md
 .config/assistant/skills/jira-tickets/SKILL.md
 .config/assistant/skills/ops-playbooks/playbooks/brain-backup.md
