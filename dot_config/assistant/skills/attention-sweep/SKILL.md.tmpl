@@ -1,0 +1,88 @@
+{{ template "skills/frontmatter.tmpl" (dict "name" "attention-sweep" "root" .) }}
+
+# Attention sweep
+
+Find everything waiting on me, find the Claude session that owns each item, then walk me
+through the items one at a time.
+
+## 1. Gather Jira
+
+- Get the site with `getAccessibleAtlassianResources` (Atlassian MCP). Never hardcode it.
+- Query my tickets in open sprints: `assignee = currentUser() AND sprint in openSprints()`.
+- Query my not-done tickets updated in the last 21 days: `assignee = currentUser() AND statusCategory != Done AND updated >= -21d`.
+
+## 2. Gather PRs
+
+Discover the org at run time with `gh api user/orgs`. If there is more than one, ask me which.
+Get my login with `gh api user --jq .login`.
+
+- **Own open PRs:** `gh search prs --author=@me --state=open --owner=<org> --json repository,number,title,isDraft,updatedAt`
+- **Review requested of me:** `gh search prs --review-requested=@me --state=open --owner=<org>`
+- **Unsubmitted pending reviews of mine:**
+  1. `gh search prs --involves=@me --state=open --owner=<org> --limit 100`
+  2. Per PR: `gh api repos/<org>/<repo>/pulls/<n>/reviews --jq '[.[]|select(.user.login=="<me>" and .state=="PENDING")]|length'`
+  3. Say plainly when the search hit the 100 cap, since older PRs may be missing.
+- **Feedback on my own non-draft PRs:**
+  1. Per PR: `gh pr view <n> --repo <org>/<repo> --json reviewDecision,reviews,comments,commits,reviewRequests | jq ...`. Pipe to `jq`, because `gh --jq` does not accept `--arg`.
+  2. Keep only human reviews and comments newer than a cutoff (default: today 00:00 local). Exclude me and the Copilot reviewer.
+  3. Read the review body and the inline comments (`gh api repos/<org>/<repo>/pulls/<n>/comments`) before summarizing.
+- **Merged or deploying:** `gh pr view <n> --repo <org>/<repo> --json state,mergedAt`
+
+## 3. Find the owning Claude sessions
+
+Do this for every item (ticket key, PR number, branch).
+
+- **Live sessions:**
+  1. `tmux list-panes -a -F '#{pane_id} #{session_name}:#{window_name} [#{pane_title}] #{pane_current_command} #{pane_current_path}'`
+  2. Match by ticket key, PR number, branch, or worktree path.
+  3. Read the last lines: `tmux capture-pane -p -t <pane> -S -60`. A title that says done can still be waiting on a decision, so read the screen.
+- **Past or inactive sessions:**
+  1. Search transcripts: `cd ~/.claude/projects && grep -l -s -- "<key or PR#>" ./*/*.jsonl`. The path must start with `./` because folder names start with `-` and grep would read them as options.
+  2. Most hits only mention the key in passing (sweeps, orchestrators). Keep only sessions that did real work: many hits, a worktree named for the ticket, PRs opened, or evals run.
+  3. For each, give the session id, project folder, last modified date, and `cd <folder> && claude --resume <id>`.
+  4. Transcripts can be large. A fresh session that reads a report may be cheaper than resuming.
+
+## 4. Find stuck agents
+
+- Look for panes whose last screen shows a question, a menu, or a permission prompt.
+- Never approve a permission prompt for me. Show what it wants and tell me which key to press in that pane.
+
+## 5. Present, then go one item at a time
+
+1. Show one short grouped list: needs you now, waiting on others, done. Put the owning session next to each item.
+2. Then take one item at a time: show the item and its context, give lettered options with a recommendation, ask one question, and wait.
+3. Relay my answer to the owning session by pane id:
+   - `tmux send-keys -t <pane> -l "<message>"`
+   - a short sleep
+   - `tmux send-keys -t <pane> Enter`
+   - confirm it landed with `tmux capture-pane -p -t <pane> -S -20`
+4. If only an inactive session exists, offer to resume it in a tmux window.
+
+## 6. Chrome
+
+- When I ask, open the items that need me: `open -a "Google Chrome" <url>`. Use the `/files` tab for pending reviews.
+- Afterward, close those tabs with `osascript`, matching on URL.
+- Say when no tab matched. I may have closed them already.
+
+## 7. Safety
+
+- Never post, comment, submit a review, merge, or move a ticket without my yes in chat.
+- On my own PRs GitHub only allows a Comment review, not Approve.
+- Submit a pending review only after an explicit yes: `gh api -X POST repos/<org>/<repo>/pulls/<n>/reviews/<id>/events -f event=COMMENT`
+- Reviews are analysis, not edits. Do not touch code or branches.
+
+## 8. Style
+
+- Short bullets and tables. One question at a time. Report and stop. No time estimates.
+
+## 9. Re-run
+
+- When I say I acted, recheck only the items that changed, not the whole sweep.
+
+## Pitfalls
+
+- `grep` over `~/.claude/projects` needs the `./` prefix on the glob.
+- `gh --jq` has no `--arg`. Pipe to `jq` instead.
+- `gh search prs` caps at 100 results. Say so when it hits the cap.
+- Keyword hits in transcripts are noisy. Check for real work before naming a session as the owner.
+- A pane title of "done" does not mean there is no pending question. Read the screen.

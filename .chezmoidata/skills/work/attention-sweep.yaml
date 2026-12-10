@@ -1,0 +1,5 @@
+skills:
+  attention-sweep:
+    description: "Use when the user asks what needs their attention, what is waiting on them, or what work is pending, or types /attention-sweep. Covers PR reviews to submit or answer, feedback on their PRs, tickets, and finding the Claude sessions that own each item."
+    group: work
+    environments: [work]
