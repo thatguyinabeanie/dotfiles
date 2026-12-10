@@ -18,6 +18,8 @@ collect-habits|*|21:35|*|$HOME/.local/bin/brain-auto collect habits
 # Work machines only (the plist is ignored on home machines). Keep 09:00 in step with its plist.
 {{ if .WORK_ENVIRONMENT -}}
 morning-brief|1-5|09:00|*|$HOME/.local/bin/morning-brief --send
+# tech-radar (12/10/2026): weekly readiness check, Mondays. Keep 08:30 in step with tech_radar.schedule in automations.yaml.
+tech-radar|1|08:30|*|$HOME/.local/bin/tech-radar run
 {{ end -}}
 brain-distill|*|18:00|*|$HOME/.local/bin/brain-auto distill --scheduled
 # Weekly secret scan of this machine's brain. On findings it exits 1, gets no stamp, and is rerun at the next

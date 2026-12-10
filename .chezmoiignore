@@ -54,13 +54,16 @@ Library/LaunchAgents/com.user.brain-backup.plist
 Library/LaunchAgents/com.user.reminders-tick.plist
 {{- end }}
 
-# pending-review-watch and the morning brief job run only on work machines (they DM you about work GitHub reviews)
+# pending-review-watch, the morning brief and tech-radar run only on work machines (they DM you; two read work GitHub)
 {{- if ne .WORK_ENVIRONMENT true }}
 .local/bin/pending-review-watch
 Library/LaunchAgents/com.user.pending-review-watch.plist
 Library/LaunchAgents/com.user.morning-brief.plist
 .chezmoiscripts/macos/957-load-pending-review-watch.sh
 .chezmoiscripts/macos/958-load-morning-brief.sh
+.local/bin/tech-radar
+Library/LaunchAgents/com.user.tech-radar.plist
+.chezmoiscripts/macos/959-load-tech-radar.sh
 {{- end }}
 
 # weekly brain-secret-scan job is off on home machines; the commit and push hooks still scan

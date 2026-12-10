@@ -45,3 +45,14 @@ pending_review_watch:
   min_age_minutes: 15
   # At most one DM per this many minutes while reviews stay pending.
   interval_minutes: 60
+
+# tech_radar: weekly readiness check of the tech radar note in the work brain (`tech-radar run`).
+# Work machines only. Runs Mondays through job-catchup; one headless Claude call, DMs you on Slack only when there is news.
+# The weekday (Monday) is fixed in the plist and in the catchup.conf row; change those by hand with the schedule.
+# Rendered into:
+#   - Library/LaunchAgents/com.user.tech-radar.plist.tmpl   -> Hour and Minute from schedule, Disabled key
+#   - .chezmoiscripts/macos/run_onchange_after_959-load-tech-radar.sh.tmpl -> reloads the job when these change
+tech_radar:
+  enabled: true
+  # Local time, HH:MM, 24-hour, Mondays.
+  schedule: "08:30"

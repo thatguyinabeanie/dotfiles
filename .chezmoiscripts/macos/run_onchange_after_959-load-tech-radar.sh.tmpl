@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+{{- if and (eq .chezmoi.os "darwin") (eq .WORK_ENVIRONMENT true) }}
+# Load the tech-radar LaunchAgent (work machines only) when tech_radar.enabled is true; otherwise boot it out.
+# Mondays at the configured time through job-catchup. Reruns when the plist or its settings change.
+# plist hash: {{ include "Library/LaunchAgents/com.user.tech-radar.plist.tmpl" | sha256sum }}
+# The plist hash covers the template, not its data, so hash the values the plist renders from.
+# tech_radar enabled/schedule: {{ .tech_radar.enabled }} {{ .tech_radar.schedule }}
+set -euo pipefail
+
+domain="gui/$(id -u)"
+
+# Always drop any loaded copy first; "not loaded" is fine (never loaded, or already disabled).
+launchctl bootout "$domain/com.user.tech-radar" 2>/dev/null || true
+
+{{ if .tech_radar.enabled -}}
+plist="{{ .chezmoi.homeDir }}/Library/LaunchAgents/com.user.tech-radar.plist"
+tool="{{ .chezmoi.homeDir }}/.local/bin/tech-radar"
+
+# A missing script must not break apply: warn and stop.
+if [ ! -x "$tool" ]; then
+  echo "WARNING: $tool is missing; not loading tech-radar. Re-run apply." >&2
+  exit 0
+fi
+mkdir -p "{{ .chezmoi.homeDir }}/.local/log" "{{ .chezmoi.homeDir }}/.local/state/assistant"
+launchctl bootstrap "$domain" "$plist"
+echo "⏳ tech-radar scheduled (Mondays at {{ .tech_radar.schedule }} via job-catchup)"
+{{- else -}}
+echo "tech-radar is disabled (tech_radar.enabled is false); not loaded"
+{{- end }}
+{{- end }}

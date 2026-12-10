@@ -34,3 +34,16 @@ Needs `MB_SLACK_USER_ID` in `~/.config/morning-brief/env`. A guard hook blocks a
 | `pending-review-watch unignore <url>` | Resume them |
 
 launchd runs `tick` every 5 minutes. Settings live under `pending_review_watch` in `.chezmoidata/automations.yaml`.
+
+## tech-radar (work Mac)
+
+| Command | What it does |
+|---------|--------------|
+| `/tech-radar` | In Claude Code: check every item on the radar note, then commit and push it |
+| `/tech-radar <item>` | Check one item |
+| `/tech-radar add <topic>` | Add an item (Claude asks what "ready" means) |
+| `tech-radar run --dry-run` | Print the Claude command and git steps; with `TR_OUTPUT_FILE=<fake output>` also the parsed NEWS and DM |
+| `tech-radar run` | One scheduled-style check now (headless Claude, commit, DM only on news) |
+
+launchd runs `tech-radar run` Mondays at 08:30 through `job-catchup`. It DMs you only when something changed. The
+note is `ai-agents/Tech Radar.md` in the work brain. Settings live under `tech_radar` in `.chezmoidata/automations.yaml`.

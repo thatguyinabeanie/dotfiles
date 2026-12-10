@@ -1,0 +1,60 @@
+{{ template "skills/frontmatter.tmpl" (dict "name" "tech-radar" "root" .) }}
+
+# Tech radar
+
+Keep a short list of technologies I am waiting on (MCP features, Claude Code features, agent tooling), check
+whether each one has become ready for my setup, and suggest a few new ones to watch. The list is one note in
+the work brain. I decide what is "ready"; you gather cited evidence.
+
+## Find the note
+
+1. Read `WORK_BRAIN_DIR` from `~/.config/assistant/brains.conf` (a `KEY=VALUE` line; a leading `~` or `$HOME` means my home folder). Do not source the file.
+2. The note is `$WORK_BRAIN_DIR/ai-agents/Tech Radar.md`. If either piece is missing, say so and stop.
+3. Re-read the note right before you edit it. Change only what you need, and never rewrite it whole.
+
+## Modes
+
+- **No argument:** check every item under `## Items`.
+- **`<item>`:** check only the item whose heading matches (case-insensitive, partial match is fine; ask if it is ambiguous).
+- **`add <topic>`:** append a new `###` item stub at the end of `## Items` with Status `not yet checked`, Last checked `never`, an empty Log, and "What it is" in one line. If I did not say what "ready" means, ask me (one question). Then check the new item once.
+- **`--scheduled`:** the headless weekly run. Check every item, never ask a question (use your best judgment and mark doubts `(unverified)`), and do not commit.
+
+## Checking an item
+
+1. Read its What it is, What ready means for me, Status, Last checked, and Log fields.
+2. Research what changed since Last checked (everything, if it was never checked). Prefer official primary sources first:
+   - Anthropic: `code.claude.com` docs, the Claude Code CHANGELOG on GitHub, `anthropic.com` news and engineering posts, `platform.claude.com` docs.
+   - MCP: `modelcontextprotocol.io` (spec, blog), and `github.com/modelcontextprotocol` (spec repo and SEPs).
+   - Then reputable secondary sources.
+   Use WebSearch to find pages and WebFetch to open them and confirm. A search snippet alone is not evidence.
+3. Add a log entry only for a real finding: a dated bullet `- MM/DD/YYYY: <one-line finding> (<source URL>)`. Use US date format. Never invent a link. Anything you could not confirm gets `(unverified)`.
+4. Change Status only with cited evidence measured against that item's What ready means for me field. Allowed values: not yet checked, watching, promising, ready, adopted, dropped. Never set `adopted` or `dropped` yourself; those are my decisions. You may set `ready` only when the evidence meets every part of my definition.
+5. If nothing new turned up, update Last checked only and add no log entry.
+6. Set Last checked to today's date for every item you checked, and `updated:` in the frontmatter to today.
+
+## Candidates
+
+Suggest at most 3 new topics in Claude Code, MCP, or agent tooling that matter for an orchestrator-plus-workers tmux setup. Skip anything already under `## Items`, `## Candidates`, or `## Dropped` (Dropped means never suggest it again). Append each under `## Candidates` as a bullet: topic, one line on why it matters, and a source URL. Never move a candidate into Items yourself.
+
+## Output
+
+End your final answer with a block of exactly this shape, as plain lines (no code fence), one bullet per change:
+
+NEWS:
+- <item>: <one-line change> <url>
+
+Use `NEWS: none` instead when no item got a new log entry, no Status changed, and no candidate was added. A candidate addition counts as news: start that line with `Candidate:` and then the topic. Nothing may follow the block.
+
+## Rules
+
+- Edit only the radar note. Do not touch any other file, run shell commands (scheduled mode), or call tools for other services.
+- Source and date every factual claim. Mark the unverified as `(unverified)`.
+- Do not enable or configure any experimental feature in order to test it. Reading docs is enough.
+
+## Committing (manual runs only)
+
+Skip this in `--scheduled` mode: the wrapper commits and pushes.
+
+1. `git -C "$WORK_BRAIN_DIR" status --short`. Other sessions may have left unrelated changes; leave them alone.
+2. Stage only the note: `git -C "$WORK_BRAIN_DIR" add -- "ai-agents/Tech Radar.md"`, then `git -C "$WORK_BRAIN_DIR" commit -m "<imperative message saying why>" -- "ai-agents/Tech Radar.md"`. Never `git add -A`, never `--no-verify`.
+3. `git -C "$WORK_BRAIN_DIR" pull --rebase --autostash`, then `git -C "$WORK_BRAIN_DIR" push`. Never force. If the push fails, say so and leave the commit for `brain-backup` to push.

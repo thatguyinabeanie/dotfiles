@@ -1,0 +1,207 @@
+#!/usr/bin/env bash
+# tech-radar: weekly readiness check of the technologies listed in the work brain's tech radar note (macOS, work machine only).
+#
+# Usage:
+#   tech-radar run [--dry-run]   one check (launchd runs it Mondays 08:30 through job-catchup)
+#
+# One headless Claude call runs the tech-radar skill in --scheduled mode (research, update the note, print a NEWS block).
+# The wrapper then commits and pushes the note and sends ONE Slack self-DM through slack-self-dm, only when the NEWS
+# block lists something AND the commit really contained the note. Silent otherwise.
+#
+# Skips (exit 0, logged): vacation flag present; not a work Mac; WORK_BRAIN_DIR unset.
+# Exits 1 (so job-catchup retries at its next hourly check): the note is missing or already has uncommitted changes,
+# claude fails, or the output has no parsable NEWS block. A missing NEWS block is a failure on purpose: without it the
+# wrapper cannot tell news from no news, and silently staying quiet would hide a broken run. The note is still
+# committed in that case, so the work is not lost, but no DM goes out.
+# The note is committed by this wrapper, not by Claude. If the commit or push cannot finish, it is logged and left for
+# brain-backup (hourly), which commits and pushes the whole brain; that is not a failure.
+# Log: stdout (launchd writes it to ~/.local/log/tech-radar.log).
+#
+# Claude facts checked against the docs on 12/10/2026 (claude itself was not run to check them):
+#  (a) Skills in print mode: https://code.claude.com/docs/en/headless.md ("Create a commit" note): "User-invoked skills
+#      and custom commands work. To run one, start the prompt with /skill-name." So the prompt is "/tech-radar --scheduled".
+#  (b) Tool names are WebSearch and WebFetch (https://code.claude.com/docs/en/permissions.md, tool table), Read and Edit.
+#  (c) Rule paths: "//path" is an absolute path from the filesystem root, e.g. Edit(//tmp/scratch.txt)
+#      (https://code.claude.com/docs/en/permissions.md, "Read and Edit" section). Deny globs: "mcp__*" matches every
+#      MCP tool (same page). In print mode a call that needs approval and is not allowed is denied (headless.md,
+#      "Auto-approve tools"), so the allow list below is the whole grant.
+#
+# Test hooks (like PRW_* in pending-review-watch): TR_OUTPUT_FILE (a file used as Claude's output; with --dry-run the
+# NEWS in it is parsed and the DM printed; without it the claude call is skipped), TR_BRAIN_DIR (replaces
+# WORK_BRAIN_DIR), TR_SLACK_DM (replaces slack-self-dm), TR_CLAUDE (replaces the claude command).
+# Vacation flag and state: ${XDG_STATE_HOME:-~/.local/state}/assistant (the same flag the brief and brain-backup use).
+set -Eeuo pipefail
+export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/assistant"
+VACATION_FLAG="$STATE_DIR/vacation"
+SLACK_DM="${TR_SLACK_DM:-slack-self-dm}"
+CLAUDE="${TR_CLAUDE:-claude}"
+GITLEAKS_SPEC="${BRAIN_BACKUP_GITLEAKS:-gitleaks@8.30.1}"   # same pin as brain-backup
+NOTE_REL="ai-agents/Tech Radar.md"
+PROMPT="/tech-radar --scheduled"
+
+log() { printf '%s tech-radar: %s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$*"; }
+
+# Reads Claude's output file. Prints "none", "missing", or "news" followed by one entry per line (leading "- " removed).
+PARSE_PY=$(cat <<'PY'
+import sys
+
+lines = open(sys.argv[1], errors="replace").read().splitlines()
+idx = None
+for i, raw in enumerate(lines):
+    if raw.strip().strip("*`_ ").startswith("NEWS:"):
+        idx = i
+if idx is None:
+    print("missing")
+    sys.exit(0)
+rest = lines[idx].strip().strip("*`_ ")[len("NEWS:"):].strip().strip("*`_ ")
+if rest:
+    print("none" if rest.lower() == "none" else "missing")
+    sys.exit(0)
+entries = []
+for raw in lines[idx + 1:]:
+    s = raw.strip()
+    if s.startswith("- "):
+        entries.append(s[2:].strip())
+    elif s.startswith("```") or not s:
+        if entries:
+            break
+    else:
+        break
+print("news" if entries else "missing")
+for e in entries:
+    print(e)
+PY
+)
+
+dm_text() {   # args: entry lines on stdin
+  printf '%s\n\n' "🛰️ Tech radar: what changed"
+  sed 's/^/- /'
+  printf '\n%s' "Details: ${NOTE_REL} in the work brain"
+}
+
+# commit_note BRAIN: scan, commit only the note, push. Sets COMMITTED=1 only when this run's commit holds the note.
+# Mirrors brain-backup's sync_repo (there is no shared helper), but stages the one path, never -A.
+COMMITTED=0
+tmp=""   # global on purpose: the EXIT trap runs after cmd_run's locals are gone
+commit_note() {
+  local dir="$1" out="$2" scan_ok=0
+  [ -d "$dir/.git" ] || { log "git: $dir is not a git repo, nothing committed"; return 0; }
+  if [ -e "$dir/.git/index.lock" ]; then log "git: .git/index.lock exists, left for brain-backup"; return 0; fi
+  if [ -z "$(git -C "$dir" status --porcelain -- "$NOTE_REL")" ]; then log "git: note unchanged, nothing to commit"; return 0; fi
+  if command -v mise > /dev/null; then
+    mise x "$GITLEAKS_SPEC" -- gitleaks dir "$dir/$NOTE_REL" --no-banner > "$out" 2>&1 && scan_ok=1 || true
+  fi
+  if [ "$scan_ok" -ne 1 ]; then
+    log "ERROR: git: secret scan did not pass or did not run, NOT committing (left for brain-backup): $(tail -c 200 "$out" 2> /dev/null | tr '\n' ' ')"
+    return 0
+  fi
+  git -C "$dir" add -- "$NOTE_REL"
+  # Path-limited commit: other sessions' staged or dirty files stay out. Hooks are never skipped.
+  if ! git -C "$dir" commit -q -m "Update tech radar after the weekly check $(date '+%m/%d/%Y')
+
+Records what the weekly readiness check found, so the note stays current without a manual run.
+
+Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>" -- "$NOTE_REL" > "$out" 2>&1; then
+    git -C "$dir" reset -q -- "$NOTE_REL" 2> /dev/null || true
+    log "ERROR: git: commit refused (a hook may have): $(head -c 300 "$out" | tr '\n' ' ')"
+    return 0
+  fi
+  COMMITTED=1
+  log "git: committed $(git -C "$dir" rev-parse --short HEAD)"
+  if git -C "$dir" push -q origin HEAD 2> "$out"; then
+    log "git: pushed to origin"
+  elif git -C "$dir" pull --rebase --autostash -q 2> "$out" && git -C "$dir" push -q origin HEAD 2> "$out"; then
+    log "git: pushed to origin after pull --rebase"
+  else
+    log "ERROR: git: push failed, commit left for brain-backup to push: $(head -c 300 "$out" | tr '\n' ' ')"
+  fi
+  return 0
+}
+
+cmd_run() {
+  local dry=0 brain note rule parsed kind entries msg
+  [ "${1:-}" = "--dry-run" ] && dry=1
+
+  if [ -e "$VACATION_FLAG" ]; then log "skip: vacation flag present"; return 0; fi
+  # shellcheck disable=SC1091  # installed library, may not exist on a bare machine
+  [ -f "$HOME/.local/lib/brains-conf.sh" ] && . "$HOME/.local/lib/brains-conf.sh" || true
+  if ! command -v is_work_mac > /dev/null || ! is_work_mac; then log "skip: not a work Mac"; return 0; fi
+  brains_conf_load
+  brain="${TR_BRAIN_DIR:-$WORK_BRAIN_DIR}"
+  if [ -z "$brain" ]; then log "skip: WORK_BRAIN_DIR is not set in the brains config"; return 0; fi
+  brain=$(cd -P "$brain" 2> /dev/null && pwd) || { log "ERROR: brain dir not found"; return 1; }
+  note="$brain/$NOTE_REL"
+  # "//" in front of the absolute path is the rule syntax for a filesystem-root path (see the header, item c).
+  rule="/${note}"
+
+  local allow="WebSearch,WebFetch,Read(${rule}),Edit(${rule})"
+  local deny='Bash,mcp__*,NotebookEdit'
+
+  if [ "$dry" -eq 1 ]; then
+    log "dry run: nothing is called or written."
+    echo "Note: $note"
+    echo "Command that would run (in $STATE_DIR):"
+    printf '%s -p --model sonnet --no-session-persistence --allowedTools %q --disallowedTools %q -- %q < /dev/null\n' \
+      "$CLAUDE" "$allow" "$deny" "$PROMPT"
+    echo "Git steps after the call (only if the note changed): gitleaks scan of the note, git add -- '$NOTE_REL', git commit -- '$NOTE_REL' (no --no-verify), git push, and on failure git pull --rebase --autostash then push; a failed push is left for brain-backup."
+    if [ -n "${TR_OUTPUT_FILE:-}" ]; then
+      parsed=$(python3 -I -c "$PARSE_PY" "$TR_OUTPUT_FILE")
+      kind=$(printf '%s\n' "$parsed" | head -n 1); entries=$(printf '%s\n' "$parsed" | tail -n +2)
+      echo "Parsed NEWS: $kind"
+      case "$kind" in
+        news) echo "DM that would be sent (if the note changed in the commit), via $SLACK_DM:"; printf '%s\n' "$entries" | dm_text; echo ;;
+        none) echo "No DM." ;;
+        *) echo "No NEWS block found: this would be a failure (exit 1), no DM." ;;
+      esac
+    else
+      echo "(set TR_OUTPUT_FILE to a fake Claude output to see the parsed NEWS and the DM text)"
+    fi
+    return 0
+  fi
+
+  [ -f "$note" ] || { log "ERROR: $note does not exist"; return 1; }
+  if [ -n "$(git -C "$brain" status --porcelain -- "$NOTE_REL" 2> /dev/null)" ]; then
+    log "ERROR: the note already has uncommitted changes; not running (brain-backup will commit them, then the next catch-up retries)"
+    return 1
+  fi
+
+  tmp=$(mktemp -d "${TMPDIR:-/tmp}/tech-radar-XXXXXX")
+  trap 'rm -rf "${tmp:-}"' EXIT
+  if [ -n "${TR_OUTPUT_FILE:-}" ]; then
+    cp "$TR_OUTPUT_FILE" "$tmp/out.txt"
+  else
+    command -v "$CLAUDE" > /dev/null 2>&1 || { log "ERROR: claude not found in PATH"; return 1; }
+    mkdir -p "$STATE_DIR"
+    cd "$STATE_DIR"
+    if ! "$CLAUDE" -p --model sonnet --no-session-persistence --allowedTools "$allow" --disallowedTools "$deny" \
+      -- "$PROMPT" < /dev/null > "$tmp/out.txt" 2> "$tmp/err.txt"; then
+      log "ERROR: claude exited non-zero: $(head -c 300 "$tmp/err.txt" | tr '\n' ' ')"
+      return 1
+    fi
+  fi
+
+  parsed=$(python3 -I -c "$PARSE_PY" "$tmp/out.txt")
+  kind=$(printf '%s\n' "$parsed" | head -n 1); entries=$(printf '%s\n' "$parsed" | tail -n +2)
+  commit_note "$brain" "$tmp/git.txt"
+
+  case "$kind" in
+    missing) log "ERROR: no parsable NEWS block in the output; no DM (the note was still committed if it changed)"; return 1 ;;
+    none) log "no news"; return 0 ;;
+  esac
+  if [ "$COMMITTED" -ne 1 ]; then log "news found but the note was not committed in this run; no DM"; return 0; fi
+  msg=$(printf '%s\n' "$entries" | dm_text)
+  if "$SLACK_DM" "$msg"; then
+    log "sent one DM"
+  else
+    log "ERROR: slack-self-dm failed; the note is committed, no retry"
+  fi
+  return 0
+}
+
+case "${1:-}" in
+  run) shift; cmd_run "$@" ;;
+  -h|--help) sed -n '2,31p' "$0" ;;
+  *) echo "usage: tech-radar run [--dry-run]" >&2; exit 2 ;;
+esac

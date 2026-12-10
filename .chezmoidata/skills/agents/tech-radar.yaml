@@ -1,0 +1,5 @@
+skills:
+  tech-radar:
+    description: "Use when the user runs /tech-radar or asks to check, update, or add to their tech radar (technologies they're watching for readiness, such as MCP features or Claude Code features), or when the weekly tech-radar job runs it."
+    group: agents
+    environments: [work]

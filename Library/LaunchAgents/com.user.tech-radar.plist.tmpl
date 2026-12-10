@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.user.tech-radar</string>
+    <!-- Mondays at tech_radar.schedule (.chezmoidata/automations.yaml), through job-catchup. Work machines only: the plist
+         and its load script are ignored on home machines. Keep the catchup.conf row in step (weekday and time). Disabled
+         only stops launchd loading the job; the load script also boots it out when disabled. -->
+    <key>Disabled</key>
+    {{ if .tech_radar.enabled }}<false/>{{ else }}<true/>{{ end }}
+    <key>ProgramArguments</key>
+    <array>
+        <string>{{ .chezmoi.homeDir }}/.local/bin/job-catchup</string>
+        <string>exec</string>
+        <string>tech-radar</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>HOME</key>
+        <string>{{ .chezmoi.homeDir }}</string>
+        <key>PATH</key>
+        <string>{{ .chezmoi.homeDir }}/.local/bin:{{ .chezmoi.homeDir }}/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    </dict>
+    {{- /* trimPrefix: atoi reads a leading zero as octal, so "08" would fail */}}
+    {{- $hm := splitList ":" .tech_radar.schedule }}
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Weekday</key>
+        <integer>1</integer>
+        <key>Hour</key>
+        <integer>{{ atoi (trimPrefix "0" (index $hm 0)) }}</integer>
+        <key>Minute</key>
+        <integer>{{ atoi (trimPrefix "0" (index $hm 1)) }}</integer>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>{{ .chezmoi.homeDir }}/.local/log/tech-radar.log</string>
+    <key>StandardErrorPath</key>
+    <string>{{ .chezmoi.homeDir }}/.local/log/tech-radar.log</string>
+    <key>RunAtLoad</key>
+    <false/>
+</dict>
+</plist>
