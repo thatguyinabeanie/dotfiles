@@ -197,8 +197,9 @@ EOF
   claude "$prompt"
 }
 
-# Start work on a Jira ticket: gather context first (ticket, PRs and branches, brain notes, past
-# Claude sessions), then do the free text if given, or wait for direction.
+# Start work on a Jira ticket: gather context (ticket, PRs and branches, brain notes, past Claude
+# sessions), assign an unowned ticket to me and move it to In Progress, and investigate open
+# questions. No code changes unless the free text asks for them; without free text it then waits.
 # Usage: cct <ticket-url|key|number> [free text...]
 cct() {
   if [ -z "${1-}" ]; then
@@ -230,14 +231,15 @@ Spawn one subagent with model sonnet, named \"[Sonnet 5] ticket-history\", to su
 
   local closing
   if [ -n "$text" ]; then
-    closing="After gathering context, do this: $text"
+    # Free text may ask for code changes; that request overrides the no-code rule above.
+    closing="After that, do this: $text"
   else
-    closing="Then wait for my direction."
+    closing="Then stop and wait for my direction before any code change."
   fi
 
   local prompt
   prompt=$(cat <<EOF
-Start work on Jira ticket $key. Gather context first. This pass is read-only: do not comment on, edit, assign or transition the ticket, and do not push, post, or create anything anywhere.
+Start work on Jira ticket $key: gather context, take the ticket if nobody owns it, then investigate every open question without waiting for me. Do not change code: no edits to repo files, no branches, commits, pushes, or PRs. Do not post comments anywhere (Jira, GitHub, Slack). The only writes allowed are the Jira assignment and status change in step 5.
 
 1. Ticket: read it with the Atlassian MCP (getJiraIssue; resolve cloudId with getAccessibleAtlassianResources). Get the summary, description, status, assignee, sprint, parent epic, linked issues, and recent comments. If the MCP fails, fall back to acli (check command -v acli) and say why.
 
@@ -247,7 +249,14 @@ Start work on Jira ticket $key. Gather context first. This pass is read-only: do
 
 4. Past sessions: $history
 
-Report a short summary at the top, then the status, a table of PRs and branches, past work, and suggested next steps labeled "for me to decide".
+5. Ownership: decide from the ticket's fields; never ask me to confirm what Jira already shows. An empty assignee means nobody owns it. Load the jira-tickets skill before changing the ticket.
+   - No assignee, and the ticket is not done or closed: assign it to me (my accountId from atlassianUserInfo) and move it to In Progress. List the available transitions first; if In Progress is not reachable from the current status, step through the workflow to get there. Do not add a comment.
+   - Assigned to me but not started: move it to In Progress.
+   - Assigned to someone else, or already done: leave it alone and say so in the report.
+
+6. Investigate: for every open question (design calls, unknowns, gaps between the ticket and the code, hints in brain notes), research it now. Read the relevant code under ~/source, related tickets and PRs, and Confluence. Delegate broad reading to subagents per my model rules and ask them for conclusions. For each question, report what you found with file:line or link citations, a recommended answer, and your confidence. Only questions that truly need a human decision go in the "for me to decide" list, each with your recommendation.
+
+Report a short summary at the top, then the Jira changes you made, the status, a table of PRs and branches, past work, the investigation findings, and the "for me to decide" list.
 
 $closing
 EOF
