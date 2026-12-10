@@ -51,14 +51,14 @@ fi
 
 name="$repo-$number"
 if tmux list-windows -t "$session" -F '#{window_name}' | grep -Fxq "$name"; then
-  # Raycast runs outside tmux, so there is no "current" client: pick the most recently active one.
-  client=$(tmux list-clients -F '#{client_activity} #{client_name}' | sort -rn | head -1 | cut -d' ' -f2-)
-  if [[ -z "$client" ]]; then
+  # tmux-focus picks the most recently active client (Raycast runs outside tmux) and raises Ghostty.
+  rc=0
+  tmux-focus "$session:$name" || rc=$?
+  if [[ "$rc" -eq 2 ]]; then
     echo "Already running: $session:$name (no tmux client attached)"
     exit 0
   fi
-  tmux switch-client -c "$client" -t "$session:$name"
-  open -a Ghostty
+  [[ "$rc" -eq 0 ]] || exit "$rc"
   echo "🔀 Switched to $session:$name"
   exit 0
 fi

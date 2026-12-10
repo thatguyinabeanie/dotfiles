@@ -1,0 +1,96 @@
+#!/bin/bash
+# claude-ticket: helpers for starting Claude Code on a Jira ticket (used by `cct` and the Raycast launcher).
+# Usage:
+#   claude-ticket key <input>           print the normalized ticket key (uppercase), or exit 1
+#   claude-ticket sessions <KEY> [max]  list past Claude Code sessions about the ticket, newest first
+# Optional local config (via ~/.local/lib/brains-conf.sh): JIRA_DEFAULT_PROJECT, the project that a
+# bare number like 123 belongs to. Without it, bare numbers are rejected.
+set -euo pipefail
+
+# Same shape as a Jira key: letters and digits, a hyphen, then digits.
+key_re='[A-Za-z][A-Za-z0-9]+-[0-9]+'
+
+cmd_key() {
+  local input="${1:-}" rest key
+  # Trim surrounding whitespace so a pasted URL with a trailing newline still works.
+  input="${input#"${input%%[![:space:]]*}"}"
+  input="${input%"${input##*[![:space:]]}"}"
+
+  if [[ "$input" =~ ^[0-9]+$ ]]; then
+    # shellcheck disable=SC1091
+    . "$HOME/.local/lib/brains-conf.sh"
+    brains_conf_load
+    if [[ -z "${JIRA_DEFAULT_PROJECT:-}" ]]; then
+      echo "Use the full key, like ABC-123" >&2
+      return 1
+    fi
+    key="${JIRA_DEFAULT_PROJECT}-${input}"
+  elif [[ "$input" =~ ^${key_re}$ ]]; then
+    key="$input"
+  elif [[ "$input" =~ selectedIssue=(${key_re}) ]]; then
+    # Board and backlog URLs carry the open ticket here, and the path holds only the project key.
+    key="${BASH_REMATCH[1]}"
+  else
+    # Drop scheme and host first: a host like my-site-2.example.com would look like a key.
+    rest="${input#*://}"
+    rest="${rest#*/}"
+    if [[ "$input" == *://* && "$input" != "$rest" && "$rest" =~ ${key_re} ]]; then
+      key="${BASH_REMATCH[0]}"
+    else
+      echo "Not a Jira ticket: $input" >&2
+      return 1
+    fi
+  fi
+  printf '%s\n' "$key" | tr '[:lower:]' '[:upper:]'
+}
+
+cmd_sessions() {
+  local key="${1:-}" max="${2:-15}" pattern f mtime
+  if [[ ! "$key" =~ ^${key_re}$ ]]; then
+    echo "Usage: claude-ticket sessions <KEY> [max]" >&2
+    return 1
+  fi
+  [[ "$max" =~ ^[0-9]+$ ]] || max=15
+
+  # Only structured fields count. A full-text match is wrong: a SessionStart hook writes ticket keys
+  # into nearly every transcript. The group after the key requires a non-digit, so ABC-12 never
+  # matches ABC-123.
+  pattern="\"(customTitle|gitBranch|cwd)\":\"[^\"]*${key}([^0-9\"][^\"]*)?\""
+
+  # Top-level transcripts only (not subagents/ or tool-results). Project dir names start with "-",
+  # so the glob keeps full paths to stay clear of option parsing. printf is a builtin, so a large
+  # transcript count cannot overflow the argument list.
+  shopt -s nullglob
+  local files=("$HOME/.claude/projects"/*/*.jsonl)
+  shopt -u nullglob
+  [[ ${#files[@]} -gt 0 ]] || return 0
+
+  # "|| true" keeps no-match (grep exits 1, xargs 123) from failing the pipeline under pipefail.
+  { printf '%s\0' "${files[@]}" | xargs -0 grep -liE -e "$pattern" -- 2> /dev/null || true; } |
+    while IFS= read -r f; do
+      printf '%s %s\n' "$(stat -f '%m' "$f")" "$f"
+    done | sort -rn | head -n "$max" |
+    while IFS=' ' read -r mtime f; do
+      local title branch cwd
+      # Each JSONL record is one line, so grep -o finds every value; the last one is the latest.
+      title=$(field "$f" customTitle)
+      branch=$(field "$f" gitBranch)
+      cwd=$(field "$f" cwd)
+      printf -- '- %s | title: %s | branch: %s | cwd: %s | %s\n' \
+        "$(date -r "$mtime" '+%Y-%m-%d %H:%M')" "${title:--}" "${branch:--}" "${cwd:--}" "$f"
+    done
+}
+
+# field <file> <name>: the last value of a top-level string field, or empty.
+field() {
+  { grep -o "\"$2\":\"[^\"]*\"" "$1" || true; } | tail -1 | sed -E 's/^"[A-Za-z]+":"//; s/"$//'
+}
+
+case "${1:-}" in
+  key) shift; cmd_key "${1:-}" ;;
+  sessions) shift; cmd_sessions "$@" ;;
+  *)
+    echo "Usage: claude-ticket key <input> | sessions <KEY> [max]" >&2
+    exit 1
+    ;;
+esac

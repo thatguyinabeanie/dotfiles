@@ -8,7 +8,7 @@
 # A leading ~ or $HOME in a value is expanded.
 #
 # Keys: WORK_BRAIN_DIR SHARED_BRAIN_DIR BOOTCARD_SPRINT_FILE BOOTCARD_RADAR_FILE LEAK_WORDS
-#       LEAK_SCAN_SUBDIRS
+#       LEAK_SCAN_SUBDIRS JIRA_DEFAULT_PROJECT (optional: the project a bare ticket number like 123 belongs to)
 # Callers decide what an empty key means (usually: skip that feature).
 
 # is_work_mac: true on a work Mac. WORK_ENVIRONMENT (env override, used by tests) wins, else the flag
@@ -23,7 +23,7 @@ is_work_mac() {
 brains_conf_load() {
   local conf="${BRAINS_CONF:-$HOME/.config/assistant/brains.conf}" key val
   WORK_BRAIN_DIR="" SHARED_BRAIN_DIR="" BOOTCARD_SPRINT_FILE="" BOOTCARD_RADAR_FILE=""
-  LEAK_WORDS="" LEAK_SCAN_SUBDIRS=""
+  LEAK_WORDS="" LEAK_SCAN_SUBDIRS="" JIRA_DEFAULT_PROJECT=""
   [ -f "$conf" ] || return 0
   # The file is parsed, never sourced, so a stray line cannot run code.
   # "|| [ -n "$key" ]" keeps a final line that has no trailing newline.
@@ -45,7 +45,7 @@ brains_conf_load() {
       '$HOME/'*) val="$HOME/${val#'$HOME/'}" ;;
     esac
     case "$key" in
-      WORK_BRAIN_DIR | SHARED_BRAIN_DIR | BOOTCARD_SPRINT_FILE | BOOTCARD_RADAR_FILE | LEAK_WORDS | LEAK_SCAN_SUBDIRS)
+      WORK_BRAIN_DIR | SHARED_BRAIN_DIR | BOOTCARD_SPRINT_FILE | BOOTCARD_RADAR_FILE | LEAK_WORDS | LEAK_SCAN_SUBDIRS | JIRA_DEFAULT_PROJECT)
         printf -v "$key" '%s' "$val" ;;
     esac
   done < "$conf"

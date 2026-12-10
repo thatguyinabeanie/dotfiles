@@ -7,7 +7,7 @@ Format: KEY=VALUE lines, # comments, values may be wrapped in single or double q
 import os
 
 KEYS = ("WORK_BRAIN_DIR", "SHARED_BRAIN_DIR", "BOOTCARD_SPRINT_FILE", "BOOTCARD_RADAR_FILE",
-        "LEAK_WORDS", "LEAK_SCAN_SUBDIRS", "HISTORY_DIR")
+        "LEAK_WORDS", "LEAK_SCAN_SUBDIRS", "HISTORY_DIR", "JIRA_DEFAULT_PROJECT")
 
 
 def is_work_mac():

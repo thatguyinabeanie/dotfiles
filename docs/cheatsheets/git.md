@@ -238,6 +238,7 @@ Notes:
 | `gwtlv` | `git worktree list --verbose` |
 | `gwts` | `git worktree add` under `.claude/worktrees/` (or `.worktrees/` if no `.claude/` dir), auto-adds it to `.gitignore`, runs `mise trust` + symlinks `.env*` if present, then `cd`s in. Accepts real `git worktree add` flags (`-b`, `-B`, `-f`, `--detach`, etc.). Always anchored at the main checkout, even when run from inside another worktree. Fetches the branch from origin first, so remote-only branches work |
 | `ccr <branch>` or `ccr <pr-url>` `[effort]` | Claude code review: open or create the PR branch's worktree (a GitHub PR URL works from any directory and clones the repo into `~/source/` if missing), run `/code-review` at effort low, medium, high, xhigh, or max (default medium), and post findings as one pending GitHub review you submit yourself in the browser |
+| `cct <ticket-url\|key\|number>` `[notes]` | Claude ticket start: gather context on a Jira ticket (status, linked PRs and local branches, work-brain notes, summaries of past Claude sessions about it), then do your notes if given or wait for direction. A bare number needs `JIRA_DEFAULT_PROJECT` in `brains.conf`. Read-only: it does not change the ticket or post anything |
 | `gwtab` | `git worktree add -b BRANCH PATH` (create + checkout) |
 | `gwtrm` | `git worktree remove PATH` |
 | `gwtmv` | `git worktree move PATH NEW-PATH` |
@@ -249,6 +250,14 @@ Notes:
   (`<repo>-<n>`). If that window is already open, Raycast switches to it.
 - One-time setup: Raycast → Settings → Extensions → Script Commands → Add Script Directory →
   `~/.local/share/raycast-scripts`.
+
+**Raycast: "Start Jira Ticket with Claude"** (`~/.local/share/raycast-scripts/start-ticket.sh`)
+
+- Paste a ticket URL or key (a bare number works when `JIRA_DEFAULT_PROJECT` is set in
+  `~/.config/assistant/brains.conf`), optionally add notes, and `cct` runs in a tmux session named
+  exactly the ticket key (for example `ABC-123`), created if missing.
+- With no notes, an existing session switches to its most recent `claude` window. With notes, a new
+  window (`claude-2`, `claude-3`, ...) opens.
 
 ## 🐙 GitHub CLI
 

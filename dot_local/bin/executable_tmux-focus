@@ -1,0 +1,20 @@
+#!/bin/bash
+# tmux-focus: switch the most recently active tmux client to a target and raise Ghostty.
+# Usage: tmux-focus <target>   (for example "=review:repo-123"; the caller adds any "=" exact-match prefix)
+# Exit 2 when no tmux client is attached.
+set -euo pipefail
+
+target="${1:-}"
+if [[ -z "$target" ]]; then
+  echo "Usage: tmux-focus <target>" >&2
+  exit 1
+fi
+
+# Callers such as Raycast run outside tmux, so there is no "current" client: pick the most recently active one.
+client=$(tmux list-clients -F '#{client_activity} #{client_name}' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
+if [[ -z "$client" ]]; then
+  echo "No tmux client attached" >&2
+  exit 2
+fi
+tmux switch-client -c "$client" -t "$target"
+open -a Ghostty

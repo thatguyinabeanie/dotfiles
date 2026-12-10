@@ -96,6 +96,7 @@
 | `gwtlv` | `git worktree list --verbose` |
 | `gwts` | `git worktree add` under `.claude/worktrees` (or `.worktrees` if no `.claude/`), auto-`.gitignore`, auto-`mise trust`, auto-`.env` symlink, auto-`cd`. Fetches the branch from origin first, so remote-only branches work |
 | `ccr <branch>` or `ccr <pr-url>` `[effort]` | Claude code review: open or create the PR branch's worktree (a GitHub PR URL works from any directory and clones the repo into `~/source/` if missing), run `/code-review` at effort low, medium, high, xhigh, or max (default medium), and post findings as one pending GitHub review you submit yourself in the browser |
+| `cct <ticket-url\|key\|number>` `[notes]` | Claude ticket start: gather context on a Jira ticket (status, linked PRs and local branches, work-brain notes, summaries of past Claude sessions about it), then do your notes if given or wait for direction. A bare number needs `JIRA_DEFAULT_PROJECT` in `brains.conf`. Read-only: it does not change the ticket or post anything |
 | `gwtab` | `git worktree add -b` |
 | `gwtrm` | `git worktree remove` |
 | `gwtmv` | `git worktree move` |

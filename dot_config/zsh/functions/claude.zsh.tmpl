@@ -1,4 +1,4 @@
-# Claude Code helpers: brain (open the Obsidian vault in Claude) and ccr (PR code review in a worktree).
+# Claude Code helpers: brain (open the Obsidian vault in Claude), ccr (PR code review in a worktree), and cct (start work on a Jira ticket).
 {{- if lookPath "claude" }}
 # 🧠 brain - Open Obsidian vault in Claude Code
 # Type `brain` from anywhere to cd into the vault and launch Claude Code
@@ -179,6 +179,64 @@ When the review is done, post ALL findings as ONE GitHub review:
 Use \`\`\`suggestion blocks for concrete code changes. End the review body with "🤖 Generated with Claude Code".
 
 Finish by printing the PR URL ($pr_url) so I can open it and submit the review myself.
+EOF
+)
+  claude "$prompt"
+}
+
+# Start work on a Jira ticket: gather context first (ticket, PRs and branches, brain notes, past
+# Claude sessions), then do the free text if given, or wait for direction.
+# Usage: cct <ticket-url|key|number> [free text...]
+cct() {
+  if [ -z "${1-}" ]; then
+    echo "❌ Usage: cct <ticket-url|key|number> [free text...]"
+    return 1
+  fi
+  command -v claude >/dev/null 2>&1 || { echo "❌ 'claude' not found in PATH"; return 1; }
+  command -v claude-ticket >/dev/null 2>&1 || { echo "❌ 'claude-ticket' not found in PATH"; return 1; }
+
+  local key
+  key=$(claude-ticket key "$1") || return 1
+  shift
+  local text="$*"
+
+  # Past sessions are found by structured fields (title, branch, cwd), not full text, because a
+  # SessionStart hook writes ticket keys into nearly every transcript.
+  local sessions
+  sessions=$(claude-ticket sessions "$key")
+
+  local history
+  if [ -n "$sessions" ]; then
+    history="Past Claude sessions that matched this ticket, newest first:
+$sessions
+
+Spawn one subagent with model sonnet, named \"[Sonnet 5] ticket-history\", to summarize these transcripts: what was done, decisions, open questions, and where each left off. It must not read whole files. Have it filter to user prompts, final assistant text, and customTitle records (for example with \`command jq -c 'select(.type==\"user\" or .type==\"assistant\")'\`, or grep), newest sessions first."
+  else
+    history="No past Claude sessions matched this ticket."
+  fi
+
+  local closing
+  if [ -n "$text" ]; then
+    closing="After gathering context, do this: $text"
+  else
+    closing="Then wait for my direction."
+  fi
+
+  local prompt
+  prompt=$(cat <<EOF
+Start work on Jira ticket $key. Gather context first. This pass is read-only: do not comment on, edit, assign or transition the ticket, and do not push, post, or create anything anywhere.
+
+1. Ticket: read it with the Atlassian MCP (getJiraIssue; resolve cloudId with getAccessibleAtlassianResources). Get the summary, description, status, assignee, sprint, parent epic, linked issues, and recent comments. If the MCP fails, fall back to acli (check command -v acli) and say why.
+
+2. Code: find PRs with gh search prs "$key" --json repository,number,title,state,url,headRefName (no --owner). For each open PR, give the CI state (gh pr checks) and the review state. Find local branches and worktrees whose name contains the key (case-insensitive) in each git repo under ~/source, using git -C <repo> branch -a --list filtered with grep -i, and git worktree list, since unpushed work does not show on GitHub. Note any branch with no PR.
+
+3. Brain: search the work brain (WORK_BRAIN_DIR in ~/.config/assistant/brains.conf) for notes that mention $key, and read the most relevant ones.
+
+4. Past sessions: $history
+
+Report a short summary at the top, then the status, a table of PRs and branches, past work, and suggested next steps labeled "for me to decide".
+
+$closing
 EOF
 )
   claude "$prompt"
