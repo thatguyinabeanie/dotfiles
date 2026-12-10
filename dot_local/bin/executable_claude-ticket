@@ -57,16 +57,10 @@ cmd_sessions() {
   # matches ABC-123.
   pattern="\"(customTitle|gitBranch|cwd)\":\"[^\"]*${key}([^0-9\"][^\"]*)?\""
 
-  # Top-level transcripts only (not subagents/ or tool-results). Project dir names start with "-",
-  # so the glob keeps full paths to stay clear of option parsing. printf is a builtin, so a large
-  # transcript count cannot overflow the argument list.
-  shopt -s nullglob
-  local files=("$HOME/.claude/projects"/*/*.jsonl)
-  shopt -u nullglob
-  [[ ${#files[@]} -gt 0 ]] || return 0
+  local root="$HOME/.claude/projects"
+  [[ -d "$root" ]] || return 0
 
-  # "|| true" keeps no-match (grep exits 1, xargs 123) from failing the pipeline under pipefail.
-  { printf '%s\0' "${files[@]}" | xargs -0 grep -liE -e "$pattern" -- 2> /dev/null || true; } |
+  matching_files "$root" "$pattern" |
     while IFS= read -r f; do
       printf '%s %s\n' "$(stat -f '%m' "$f")" "$f"
     done | sort -rn | head -n "$max" |
@@ -84,6 +78,29 @@ cmd_sessions() {
 # field <file> <name>: the last value of a top-level string field, or empty.
 field() {
   { grep -o "\"$2\":\"[^\"]*\"" "$1" || true; } | tail -1 | sed -E 's/^"[A-Za-z]+":"//; s/"$//'
+}
+
+# matching_files <root> <pattern>: top-level transcripts (<root>/<project>/<id>.jsonl, not
+# subagents/ or tool-results) whose text matches the ERE, case-insensitively, one path per line.
+# ripgrep scans the ~2.5 GB of transcripts in about 0.4 s; BSD grep took about 16 s (measured
+# 12/10/2026), so grep is only the fallback.
+matching_files() {
+  local root="$1" pattern="$2"
+  if command -v rg > /dev/null 2>&1; then
+    # --max-depth 2 stops at <project>/<id>.jsonl; --no-ignore so no ignore file can hide one.
+    # "|| true": rg exits 1 when nothing matches, which pipefail would turn into a failure.
+    rg -l -i --no-ignore --max-depth 2 --glob '*.jsonl' -e "$pattern" -- "$root" 2> /dev/null || true
+    return 0
+  fi
+  # Project dir names start with "-", so the glob keeps full paths to stay clear of option parsing.
+  # printf is a builtin, so a large transcript count cannot overflow the argument list.
+  local files
+  shopt -s nullglob
+  files=("$root"/*/*.jsonl)
+  shopt -u nullglob
+  [[ ${#files[@]} -gt 0 ]] || return 0
+  # "|| true" keeps no-match (grep exits 1, xargs 123) from failing the pipeline under pipefail.
+  printf '%s\0' "${files[@]}" | xargs -0 grep -liE -e "$pattern" -- 2> /dev/null || true
 }
 
 case "${1:-}" in
