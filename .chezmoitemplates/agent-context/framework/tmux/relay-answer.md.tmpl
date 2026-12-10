@@ -1,0 +1,6 @@
+3. Relay my answer to the owning session by pane id:
+   - `tmux send-keys -t <pane> -l "<message>"`
+   - a short sleep
+   - `tmux send-keys -t <pane> Enter`
+   - confirm it landed with `tmux capture-pane -p -t <pane> -S -20`
+4. If only an inactive session exists, offer to resume it in a tmux window.

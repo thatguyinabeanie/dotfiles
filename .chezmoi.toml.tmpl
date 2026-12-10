@@ -2,7 +2,8 @@
 Only the work/personal answer is persisted outside chezmoi.toml, in the macOS defaults domain
 com.chezmoi.config, so deleting ~/.config/chezmoi and re-running `chezmoi init` needs no answers.
 Precedence: env WORK_ENVIRONMENT > defaults > promptBoolOnce. The defaults value is written back
-only when it changes.
+only when it changes. AGENT_FRAMEWORK follows the same order (env > defaults key agent_framework >
+promptChoiceOnce).
 The defaults read and write are macOS-only; other OSes skip both (no `defaults` binary). Everything else is an env override with a literal default.
 */ -}}
 {{- $current_hostname := output "hostname" | trim -}}
@@ -24,6 +25,24 @@ The defaults read and write are macOS-only; other OSes skip both (no `defaults` 
 {{-   $_ := output "defaults" "write" "com.chezmoi.config" "work_environment" "-string" (toString $work) -}}
 {{- end }}
 
+{{- $stored_fw := "" -}}
+{{- if eq .chezmoi.os "darwin" -}}
+{{-   $stored_fw = output "sh" "-c" "defaults read com.chezmoi.config agent_framework 2>/dev/null || true" | trim -}}
+{{- end -}}
+
+{{- $framework := "" -}}
+{{- if env "AGENT_FRAMEWORK" -}}
+{{-   $framework = env "AGENT_FRAMEWORK" -}}
+{{- else if $stored_fw -}}
+{{-   $framework = $stored_fw -}}
+{{- else -}}
+{{-   $framework = promptChoiceOnce . "AGENT_FRAMEWORK" "Agent framework" (list "tmux" "herdr") "tmux" -}}
+{{- end -}}
+
+{{- if and (eq .chezmoi.os "darwin") (ne $stored_fw $framework) -}}
+{{-   $_ := output "defaults" "write" "com.chezmoi.config" "agent_framework" "-string" $framework -}}
+{{- end }}
+
 {{- /* Fallbacks come from .chezmoidata/defaults.yaml so each default lives in one place.
 `.` does not include .chezmoidata here, so the file is read directly, like opencode.yaml below. */}}
 {{- $defaults_file := joinPath .chezmoi.sourceDir ".chezmoidata" "defaults.yaml" }}
@@ -39,6 +58,7 @@ hostname                   = {{ $current_hostname | quote }}
 SHELL                      = {{ (env "SHELL_PREF") | default $d.SHELL | quote }}
 WORK_ENVIRONMENT           = {{ $work }}
 PERSONAL_ENVIRONMENT       = {{ not $work }}
+AGENT_FRAMEWORK            = {{ $framework | quote }}
 MANAGE_BREW_SERVICES       = {{ (env "MANAGE_BREW_SERVICES") | default $d.MANAGE_BREW_SERVICES | quote }}
 CATPPUCCIN_FLAVOR          = {{ (env "CATPPUCCIN_FLAVOR") | default $d.CATPPUCCIN_FLAVOR | quote }}
 
