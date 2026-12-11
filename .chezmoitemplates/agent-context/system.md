@@ -18,14 +18,15 @@
 - Throwaway working files (logs, backups, temp output, scripts) go in the session scratchpad or the OS
   temp directory (`$TMPDIR`), never directly in the home directory. `~/.scratch` is retired: never read
   from it or write to it, on any machine.
-- Run agent sessions and long tasks (claude, opencode, builds) in a named tmux window, never as hidden
-  background processes. Short read-only commands can run inline.
-- Group tmux windows into sessions by what they work on: one session per Jira ticket, named by its ticket
-  key, plus `brain` (work brain upkeep), `tooling` (agent and dev-environment
-  setup) and `side` (other repos with no ticket). The `orchestrator` session holds the hub windows, and
-  spawn scripts start new workers there; move a worker to its group's session once it is running.
-- Code reviews (PRs, branches, diffs) run in the `review` tmux session, not a ticket session. Create it
-  with `tmux new-session -d -s review -c ~/source` if it does not exist.
+- Run agent sessions and long tasks (claude, opencode, builds) as named hc terminals
+  (`hc run --bg --name <name> ...`), never as hidden background processes. Short read-only commands
+  can run inline. Source: `hc --skill`.
+- Herdr spaces replace tmux sessions. Group work into spaces by what it covers: one space per Jira
+  ticket, named by its ticket key, plus `brain` (work brain upkeep), `tooling` (agent and
+  dev-environment setup), `side` (other repos with no ticket) and `review`. Create a space only when I
+  ask or when a rule here says to, because new spaces and tabs are shown immediately. Use
+  `herdr-app do space.new --name <name> --folder <dir> --focus false` (source: `herdr-app --skill`).
+- Code reviews (PRs, branches, diffs) run in the `review` space, not a ticket space.
 - Repo work, and files a skill or plugin writes to its own location, stay inside the repo under
   `~/source/`.
 

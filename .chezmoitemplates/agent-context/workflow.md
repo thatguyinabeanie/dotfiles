@@ -21,8 +21,8 @@
   test assumptions against the live system (CLI flags, version quirks, runtime state), not just
   static files or docs.
 - Prove live behavior in every plan: every plan includes an executable behavioral verification step
-  that you run after applying changes (for example, spawning fresh agent sessions in tmux to inspect
-  real turn-0 state), rather than handing runtime checks to me.
+  that you run after applying changes (for example, starting a fresh agent with `hc run --bg` and
+  inspecting its real turn-0 state with `hc read`), rather than handing runtime checks to me.
 
 ## Citing Sources in Docs
 

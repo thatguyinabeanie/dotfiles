@@ -264,44 +264,11 @@ claude_settings:
         hooks:
           - type: command
             command: "$HOME/.local/bin/boot-card"
-      # Agent status (tmux window option for the session picker): see claude-status-hook.
-      - hooks:
-          - type: command
-            command: "$HOME/.local/bin/claude-status-hook clear"
     UserPromptSubmit:
       - hooks:
           - type: command
             command: |-
               bash ~/.claude/hooks/style-reminder.sh
-      - hooks:
-          - type: command
-            command: "$HOME/.local/bin/claude-status-hook clear"
-    PermissionRequest:
-      - hooks:
-          - type: command
-            command: "$HOME/.local/bin/claude-status-hook permission"
-    Notification:
-      - matcher: "permission_prompt|elicitation_dialog"
-        hooks:
-          - type: command
-            command: "$HOME/.local/bin/claude-status-hook notification"
-    PreToolUse:
-      - matcher: "AskUserQuestion"
-        hooks:
-          - type: command
-            command: "$HOME/.local/bin/claude-status-hook needs-you"
-    PostToolUse:
-      - hooks:
-          - type: command
-            command: "$HOME/.local/bin/claude-status-hook post-tool"
-    Stop:
-      - hooks:
-          - type: command
-            command: "$HOME/.local/bin/claude-status-hook stop"
-    SessionEnd:
-      - hooks:
-          - type: command
-            command: "$HOME/.local/bin/claude-status-hook clear"
 
   # Home Macs (WORK_ENVIRONMENT false) get this generic block instead of the Civis one below.
   # Picked in dot_claude/modify_settings.json.
@@ -312,7 +279,7 @@ claude_settings:
       - "$defaults"
       - "**Additional trusted repos**: any git repo under `~/source/`, including worktrees in `.claude/worktrees/` or `.worktrees/`"
       - "**Default / protected branches**: main, assume protected"
-      - "**Additional CLIs**: chezmoi (dotfile manager, routine); mise; herdr; ccr"
+      - "**Additional CLIs**: chezmoi (dotfile manager, routine); mise; herdr; hc (herdr-core CLI); herdr-app; ccr"
       - "**Routine under user prefix**: git workflow aliases (gs, gd, gpl, gco, gp, gwts, gwtrm, gcob) are routine"
 
   # Work machines (WORK_ENVIRONMENT true) only.
@@ -341,5 +308,5 @@ claude_settings:
       - "### User-specific"
       - "**Primary use of Claude Code**: software development"
       - "**Trusted repo**: any git repo under `~/source/` with a civisanalytics remote, including worktrees in `.claude/worktrees/` or `.worktrees/`"
-      - "**Org-specific CLIs**: civis-secure (AWS/Okta credential helper); chezmoi (dotfile manager, not org-specific but routine); mise; acli; herdr; ccr"
+      - "**Org-specific CLIs**: civis-secure (AWS/Okta credential helper); chezmoi (dotfile manager, not org-specific but routine); mise; acli; herdr; hc (herdr-core CLI); herdr-app; ccr"
       - "**Routine under user prefix**: git workflow aliases (gs, gd, gpl, gco, gp, gwts, gwtrm, gcob) are routine"
