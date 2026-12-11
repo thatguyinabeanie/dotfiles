@@ -44,9 +44,6 @@ applications:
       installer: [brew_cask]
     - name: ghostty
       installer: [brew_cask]
-    - name: herdr-app
-      installer: [brew_cask]
-      description: "Herdr desktop app: terminals and coding agents (separate from the herdr TUI formula)"
     - name: google-chrome
       installer: [brew_cask]
     - name: grandperspective

@@ -56,7 +56,6 @@ env_shared:
         STARSHIP_CONFIG: "starship/starship.toml"
         TMUX_CONFIG_DIR: "tmux"
         YAZI_CONFIG_DIR: "yazi"
-        ZELLIJ_CONFIG_DIR: "zellij"
 
     # XDG Data-based applications
     xdg_data_apps:

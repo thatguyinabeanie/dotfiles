@@ -206,7 +206,7 @@ fi
 LONG_RUNNING_THRESHOLD=10
 
 # Commands to skip (editors, pagers, shells, interactive tools)
-LONG_RUNNING_IGNORE_CMDS=(vim nvim nano less more man top htop btop ssh tmux zellij watch tail)
+LONG_RUNNING_IGNORE_CMDS=(vim nvim nano less more man top htop btop ssh tmux watch tail)
 
 __cmd_preexec() {
   __cmd_start=$EPOCHSECONDS

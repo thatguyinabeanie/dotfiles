@@ -112,8 +112,8 @@ OK, WARN, FAIL, NA = "ok", "warn", "fail", "na"
 EMOJI = {OK: "✅", WARN: "⚠️", FAIL: "❌", NA: "➖"}
 RANK = {NA: 0, OK: 1, WARN: 2, FAIL: 3}
 
-# Catppuccin Mocha. Hex values copied from files on this machine (as of 12/05/2026):
-# ~/.local/share/chezmoi/dot_config/zellij/themes/catppuccin.kdl:47-59 (text, red, green, blue, yellow)
+# gh-dash and lazygit configs (dot_config/gh-dash/config.yml, dot_config/lazygit/config.yml: text, red, green, blue, yellow)
+# gh-dash and lazygit (dot_config/gh-dash/config.yml, dot_config/lazygit/config.yml, text/red/green/blue/yellow)
 # and dot_config/tmux/tmux.theme.catppuccin.conf.tmpl:37 (overlay1 dim, teal header, mauve).
 MOCHA = dict(text="#cdd6f4", red="#f38ba8", green="#a6e3a1", blue="#89b4fa", yellow="#f9e2af",
              dim="#7f849c", teal="#94e2d5", mauve="#cba6f7")

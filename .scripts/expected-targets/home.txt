@@ -91,7 +91,6 @@
 .config/gitleaks/brain.toml
 .config/gitleaks/config.toml
 .config/goal-checkup/prompt.md
-.config/herdr/config.toml
 .config/k9s/config.yaml
 .config/k9s/skins/catppuccin
 .config/karabiner/karabiner.json
@@ -167,7 +166,6 @@
 .config/tmux/tmux.status.conf
 .config/tmux/tmux.theme.catppuccin.conf
 .config/tmuxinator/ghostty.yml
-.config/wezterm/wezterm-init.zsh
 .config/wezterm/wezterm.lua
 .config/yazi/.catppuccin
 .config/yazi/Catppuccin-mocha.tmTheme
@@ -178,8 +176,6 @@
 .config/zed/keymap.json
 .config/zed/settings.json
 .config/zed/tasks.json
-.config/zellij/config.kdl
-.config/zellij/themes/catppuccin.kdl
 .config/zsh/aliases/chezmoi.zsh
 .config/zsh/aliases/common.zsh
 .config/zsh/aliases/docker.zsh
@@ -1049,21 +1045,6 @@
 .local/share/dots/groups/npm.sh
 .local/share/dots/groups/pip.sh
 .local/share/dots/validate.sh
-.local/share/herdr/vim-herdr-navigation
-.local/share/herdr/vim-herdr-navigation/.gitignore
-.local/share/herdr/vim-herdr-navigation/LICENSE
-.local/share/herdr/vim-herdr-navigation/Makefile
-.local/share/herdr/vim-herdr-navigation/README.md
-.local/share/herdr/vim-herdr-navigation/editor
-.local/share/herdr/vim-herdr-navigation/editor/nvim.lua
-.local/share/herdr/vim-herdr-navigation/editor/vim.vim
-.local/share/herdr/vim-herdr-navigation/herdr-plugin.toml
-.local/share/herdr/vim-herdr-navigation/navigate.sh
-.local/share/herdr/vim-herdr-navigation/tests
-.local/share/herdr/vim-herdr-navigation/tests/mock-herdr.sh
-.local/share/herdr/vim-herdr-navigation/tests/nvim.lua
-.local/share/herdr/vim-herdr-navigation/tests/test.sh
-.local/share/herdr/vim-herdr-navigation/tests/vim.vim
 .local/share/raycast-scripts/start-claude.sh
 .local/share/reminder-pickup/eventkit.swift
 .pi/agent/AGENTS.md

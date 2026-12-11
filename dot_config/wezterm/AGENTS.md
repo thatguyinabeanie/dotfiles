@@ -6,14 +6,13 @@
 ## Overview
 
 WezTerm is a GPU-accelerated terminal emulator with built-in multiplexing capabilities.
-In this configuration, it's set up to work with Zellij for tabs/panes management.
+In this configuration, the tab bar is disabled and WezTerm starts the default shell.
 
 ## Configuration Files
 
 | File               | Location                             | Purpose                   |
 | ------------------ | ------------------------------------ | ------------------------- |
 | `wezterm.lua`      | `~/.config/wezterm/wezterm.lua`      | Main configuration (Lua)  |
-| `wezterm-init.zsh` | `~/.config/wezterm/wezterm-init.zsh` | Zellij auto-launcher      |
 
 ## Template Variables Used
 
@@ -44,18 +43,9 @@ In this configuration, it's set up to work with Zellij for tabs/panes management
 WezTerm automatically switches between light and dark Catppuccin themes based on
 macOS system appearance when `THEME_MODE` is set to "system."
 
-### Zellij Integration
-
-WezTerm launches Zellij automatically via `wezterm-init.zsh`:
-
-- Creates/attaches to shared session named "wezterm"
-- All WezTerm windows share the same Zellij session
-- Bypass with `WEZTERM_NO_ZELLIJ=1` environment variable
-
 ### Tab Bar Disabled
 
-The WezTerm tab bar is disabled since Zellij handles tabs/panes.
-Use Zellij keybindings (Ctrl+a prefix) for tab management.
+The WezTerm tab bar is disabled. Tabs and panes are handled by tmux.
 
 ## Common Customizations
 
@@ -107,12 +97,6 @@ Add to the `config.keys` table in `wezterm.lua.tmpl`:
 2. Verify template rendered correctly: `chezmoi diff`
 3. Check WezTerm logs: View -> Show Debug Overlay (or Ctrl+Shift+L)
 
-### Zellij doesn't launch
-
-1. Check if Zellij is installed: `which zellij`
-2. Check init script is executable: `ls -la ~/.config/wezterm/wezterm-init.zsh`
-3. Run init script manually: `~/.config/wezterm/wezterm-init.zsh`
-
 ### Theme not applying
 
 1. Verify CATPPUCCIN_FLAVOR is set: `chezmoi data | grep CATPPUCCIN`
@@ -131,13 +115,11 @@ Before committing changes:
 
 - [ ] `chezmoi apply --dry-run` succeeds
 - [ ] WezTerm launches without errors
-- [ ] Zellij auto-attaches to session
 - [ ] Theme matches system appearance
 - [ ] Font and cursor render correctly
 - [ ] Keybindings work (Cmd+T for new window, etc.)
 
 ## Related Documentation
 
-- [Zellij Agent Guide](../zellij/AGENTS.md)
 - [WezTerm Official Docs](https://wezfurlong.org/wezterm/)
 - [Catppuccin Theme](https://github.com/catppuccin/wezterm)

@@ -1,7 +1,7 @@
 -- ============================================================================
 -- WezTerm Configuration
 -- ============================================================================
--- GPU-accelerated terminal emulator with Zellij integration
+-- GPU-accelerated terminal emulator
 -- Documentation: https://wezfurlong.org/wezterm/
 -- ============================================================================
 
@@ -105,18 +105,7 @@ config.cursor_blink_rate = 0
 config.hide_mouse_cursor_when_typing = true
 
 -- ============================================================================
--- SHELL & STARTUP
--- ============================================================================
-
--- Launch zsh which then starts Zellij via our init script
-{{- $zsh := "/bin/zsh" }}
-{{- if eq .chezmoi.os "darwin" }}
-{{- $zsh = "/opt/homebrew/bin/zsh" }}
-{{- end }}
-config.default_prog = { '{{ $zsh }}', '-l', '-c', os.getenv('HOME') .. '/.config/wezterm/wezterm-init.zsh' }
-
--- ============================================================================
--- TAB BAR (Disabled - using Zellij for tabs/panes)
+-- TAB BAR (Disabled)
 -- ============================================================================
 
 config.enable_tab_bar = false
@@ -180,7 +169,7 @@ config.visual_bell = {
 config.hyperlink_rules = wezterm.default_hyperlink_rules()
 
 -- ============================================================================
--- KEY BINDINGS (minimal - Zellij handles most keybindings)
+-- KEY BINDINGS (minimal)
 -- ============================================================================
 
 config.keys = {

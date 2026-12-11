@@ -312,7 +312,7 @@ claude_settings:
       - "$defaults"
       - "**Additional trusted repos**: any git repo under `~/source/`, including worktrees in `.claude/worktrees/` or `.worktrees/`"
       - "**Default / protected branches**: main, assume protected"
-      - "**Additional CLIs**: chezmoi (dotfile manager, routine); mise; herdr; ccr"
+      - "**Additional CLIs**: chezmoi (dotfile manager, routine); mise; ccr"
       - "**Routine under user prefix**: git workflow aliases (gs, gd, gpl, gco, gp, gwts, gwtrm, gcob) are routine"
 
   # Work machines (WORK_ENVIRONMENT true) only.
@@ -341,5 +341,5 @@ claude_settings:
       - "### User-specific"
       - "**Primary use of Claude Code**: software development"
       - "**Trusted repo**: any git repo under `~/source/` with a civisanalytics remote, including worktrees in `.claude/worktrees/` or `.worktrees/`"
-      - "**Org-specific CLIs**: civis-secure (AWS/Okta credential helper); chezmoi (dotfile manager, not org-specific but routine); mise; acli; herdr; ccr"
+      - "**Org-specific CLIs**: civis-secure (AWS/Okta credential helper); chezmoi (dotfile manager, not org-specific but routine); mise; acli; ccr"
       - "**Routine under user prefix**: git workflow aliases (gs, gd, gpl, gco, gp, gwts, gwtrm, gcob) are routine"

@@ -81,9 +81,6 @@ dev_tools:
   - name: sesh
     installer: [brew]
     description: "Smart session manager for tmux with zoxide integration"
-  - name: herdr
-    installer: [brew]
-    description: "Agent multiplexer that lives in your terminal"
   - name: claude-squad
     installer: [brew]
     description: "Run multiple AI agents in tmux, one git worktree per task"
@@ -209,8 +206,6 @@ dev_tools:
   # EDITORS — Extra editors, terminals, and shell tools
   # ============================================================
   - name: helix
-    installer: [mise]
-  - name: zellij
     installer: [mise]
   - name: television
     installer: [brew]

@@ -480,8 +480,7 @@ Before marking any task complete, verify:
 | Overview and bootstrap | `README.md` | What this repo is, fresh-Mac setup, daily commands |
 | Neovim/LazyVim | `dot_config/nvim/AGENTS.md` | Plugins, keymaps, LSP, 50+ keybindings |
 | Tmux | `dot_config/tmux/AGENTS.md` | Session management, plugins, keybindings |
-| Zellij | `dot_config/zellij/AGENTS.md` | Tmux-compatible multiplexer, keybindings |
-| WezTerm | `dot_config/wezterm/AGENTS.md` | Terminal emulator, Zellij integration, theming |
+| WezTerm | `dot_config/wezterm/AGENTS.md` | Terminal emulator, theming |
 | Ghostty | `dot_config/ghostty/AGENTS.md` | Terminal emulator, tmux integration |
 | Zed | `dot_config/zed/AGENTS.md` | Editor settings and keymap (symlinked), Ruby/JS setup |
 | Grok Build | `docs/grok-build.md` | Editor settings and keybindings (symlinked), launch configs, Claude Code |
