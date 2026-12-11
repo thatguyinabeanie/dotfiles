@@ -166,7 +166,6 @@
 .config/tmux/tmux.status.conf
 .config/tmux/tmux.theme.catppuccin.conf
 .config/tmuxinator/ghostty.yml
-.config/wezterm/wezterm.lua
 .config/yazi/.catppuccin
 .config/yazi/Catppuccin-mocha.tmTheme
 .config/yazi/flavors/catppuccin.yazi/flavor.toml

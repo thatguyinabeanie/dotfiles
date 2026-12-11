@@ -65,8 +65,8 @@ opacity                    = {{ (env "UI_OPACITY") | default $ui.opacity | quote
 blur                       = {{ (env "UI_BLUR") | default $ui.blur | quote }}
 font_size                  = {{ (env "UI_FONT_SIZE") | default $ui.font_size | quote }}
 font_family                = {{ (env "UI_FONT_FAMILY") | default $ui.font_family | quote }}
-{{- /* No window size default: written only when the env var is set, otherwise the Ghostty and
-WezTerm templates omit it and each terminal picks its own size. */}}
+{{- /* No window size default: written only when the env var is set, otherwise the Ghostty
+template omits it and the terminal picks its own size. */}}
 {{- if env "UI_WINDOW_HEIGHT" }}
 window_height              = {{ env "UI_WINDOW_HEIGHT" | quote }}
 {{- end }}

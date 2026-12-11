@@ -64,7 +64,7 @@
 
 | Shortcut | App |
 |----------|-----|
-| `Alt + Return` | Terminal (Ghostty/WezTerm) |
+| `Alt + Return` | Terminal (Ghostty) |
 | `Alt + Space` | App launcher (Raycast) |
 | `Alt + b` | Browser |
 | `Alt + e` | Editor (Neovim in terminal) |

@@ -30,8 +30,8 @@ ui:
   font_thicken: true
   cursor_style: "block_hollow"
   cursor_blink: true
-  # window_height and window_width have no default on purpose: when unset, the Ghostty and
-  # WezTerm templates omit the size and each terminal uses its own. Set UI_WINDOW_HEIGHT /
+  # window_height and window_width have no default on purpose: when unset, the Ghostty
+  # template omits the size and the terminal uses its own. Set UI_WINDOW_HEIGHT /
   # UI_WINDOW_WIDTH before `chezmoi init`, or add the keys to chezmoi.toml, to pin a size.
 
 git:

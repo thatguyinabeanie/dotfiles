@@ -21,8 +21,6 @@ Pictures
 .config/nvim/CLAUDE.md
 .config/tmux/AGENTS.md
 .config/tmux/CLAUDE.md
-.config/wezterm/AGENTS.md
-.config/wezterm/CLAUDE.md
 .config/zed/AGENTS.md
 .config/zed/CLAUDE.md
 opencode.jsonc
