@@ -76,6 +76,11 @@ applications:
     # ============================================================
     - name: kitty
       installer: [brew_cask]
+    # Source: https://formulae.brew.sh/cask/rex-app (cask 1.0.0,2275, as of 12/11/2026).
+    # Also links the `rex` CLI into /opt/homebrew/bin; the unrelated `rex` formula would collide.
+    - name: rex-app
+      installer: [brew_cask]
+      description: "Rex by Superlogical: terminal with built-in multiplexer and persistent sessions"
     - name: visual-studio-code@insiders
       installer: [brew_cask]
     - name: zed
