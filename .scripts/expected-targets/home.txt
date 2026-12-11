@@ -35,7 +35,6 @@
 .claude/skills/brain-distill
 .claude/skills/brain-dump
 .claude/skills/brain-sync
-.claude/skills/claude-permission-sync
 .claude/skills/git-workflow
 .claude/skills/github-prs
 .claude/skills/local-automation
@@ -57,7 +56,6 @@
 .config/assistant/skills/brain-distill/SKILL.md
 .config/assistant/skills/brain-dump/SKILL.md
 .config/assistant/skills/brain-sync/SKILL.md
-.config/assistant/skills/claude-permission-sync/SKILL.md
 .config/assistant/skills/git-workflow/SKILL.md
 .config/assistant/skills/github-prs/SKILL.md
 .config/assistant/skills/local-automation/SKILL.md

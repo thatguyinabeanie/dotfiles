@@ -24,7 +24,7 @@ Both files are symlinks into this repo, so edits made in the app land in git.
   accepts JSONC.
 - Unverified: that the app writes through the symlink instead of replacing it on save. Change a setting
   in the UI and check `git diff`. If the link is replaced, switch to the `modify_` pattern
-  (`dot_claude/modify_settings.json`).
+  (a chezmoi `modify_` script that merges only the managed keys into the live file).
 
 ## Languages
 
