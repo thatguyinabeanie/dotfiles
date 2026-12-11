@@ -1,0 +1,5 @@
+skills:
+  hc:
+    description: "Use when delegating to or controlling another agent or long-running command, running something slow without blocking, or arranging Herdr spaces and tabs."
+    group: agents
+    environments: [home, work]

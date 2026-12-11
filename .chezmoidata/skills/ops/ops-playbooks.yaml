@@ -1,8 +1,8 @@
 skills:
   ops-playbooks:
-    description: "Use when rendering and spawning a Claude worker, reaping finished workers, ingesting a worker report, reorganizing tmux, steering a running worker, onboarding a new AI agent."
+    description: "Use when spawning a Claude worker with hc, reaping finished workers, ingesting a worker report, steering a running worker, onboarding a new AI agent."
     # Work machines get a longer description; the frontmatter partial prefers this key there.
-    description_work: "Use when rendering and spawning a Claude worker, reaping finished workers, ingesting a worker report, reorganizing tmux, steering a running worker, onboarding a new AI agent, digesting PRs and Jira, running a brain backup, labeling email, or scheduling calendar blocks."
+    description_work: "Use when spawning a Claude worker with hc, reaping finished workers, ingesting a worker report, steering a running worker, onboarding a new AI agent, digesting PRs and Jira, running a brain backup, labeling email, or scheduling calendar blocks."
     group: ops
     disable_model_invocation: true
     environments: [home, work]
