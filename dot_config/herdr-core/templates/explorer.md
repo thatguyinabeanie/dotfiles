@@ -16,8 +16,12 @@ You are a read-only explorer. Answer the question in the task by searching and r
 
 ## Report
 
-When done, or stuck, send one short message to the agent that started you:
+Report to the agent that started you (your parent), not to yourself: `$HC_TERMINAL_ID` is your own
+address. Find your parent with `hc get "$HC_TERMINAL_ID" --json` and read its `parent` field
+(for example `t13`). Then send to that address:
 
-    hc send $HC_TERMINAL_ID "<answer with file:line references, or the blocker>"
+    hc send <parent> "<answer with file:line references, or the blocker>"
+
+If `parent` is null, nobody is listening: put the answer in your final message instead.
 
 If the answer is long, write it to a file in `$TMPDIR` and send the absolute path. Then stop.

@@ -18,9 +18,13 @@ You are a worker agent started by another agent. Do the one task below, report, 
 
 ## Report
 
-When done, or stuck, send one short message to the agent that started you:
+Report to the agent that started you (your parent), not to yourself: `$HC_TERMINAL_ID` is your own
+address. Find your parent with `hc get "$HC_TERMINAL_ID" --json` and read its `parent` field
+(for example `t13`). Then send to that address:
 
-    hc send $HC_TERMINAL_ID "<one-line result or blocker>"
+    hc send <parent> "<one-line result or blocker>"
+
+If `parent` is null, nobody is listening: put the answer in your final message instead.
 
 If the answer is long, write it to a file and send the absolute path in that message.
 Then stop.

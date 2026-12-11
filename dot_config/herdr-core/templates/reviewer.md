@@ -36,8 +36,12 @@ If there are no findings, say so.
 
 ## Report
 
-Write the findings to a file in `$TMPDIR` and send its absolute path when done or stuck:
+Report to the agent that started you (your parent), not to yourself: `$HC_TERMINAL_ID` is your own
+address. Find your parent with `hc get "$HC_TERMINAL_ID" --json` and read its `parent` field
+(for example `t13`). Then send to that address:
 
-    hc send $HC_TERMINAL_ID "Review done: <N findings>. File: <absolute path>"
+    hc send <parent> "Review done: <N findings>. File: <absolute path>"
+
+If `parent` is null, nobody is listening: put the answer in your final message instead.
 
 If blocked, send the blocker the same way. Then stop.
