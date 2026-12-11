@@ -1043,6 +1043,7 @@
 .local/share/dots/groups/pip.sh
 .local/share/dots/validate.sh
 .local/share/raycast-scripts/start-claude.sh
+.local/share/raycast-scripts/start-on-call.sh
 .local/share/reminder-pickup/eventkit.swift
 .pi/agent/AGENTS.md
 .rustup/settings.toml

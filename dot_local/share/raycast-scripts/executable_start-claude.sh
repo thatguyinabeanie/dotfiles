@@ -36,19 +36,36 @@ notes="${3:-}"
 
 # Messages are shown as the Raycast HUD, so keep each to one short line.
 case "$mode" in
-  auto | work | review-low | review-medium | review-high | review-xhigh | review-max) ;;
+  auto | work | on-call | review-low | review-medium | review-high | review-xhigh | review-max) ;;
   *)
     echo "Unknown mode: $mode"
     exit 1
     ;;
 esac
 
-# Classify the input: a GitHub PR URL, or anything claude-ticket accepts as a Jira ticket.
+# Classify the input: a GitHub PR URL, an on-call page (Zendesk ticket or PagerDuty incident),
+# or anything claude-ticket accepts as a Jira ticket. A bare number is a Zendesk ticket only in
+# on-call mode, because claude-ticket reads a bare number as a Jira ticket.
+input="${input#"${input%%[![:space:]]*}"}"
+input="${input%"${input##*[![:space:]]}"}"
 kind=""
 if [[ "$input" =~ ^https://github\.com/([^/]+)/([^/]+)/pull/([0-9]+) ]]; then
   kind="pr"
   repo="${BASH_REMATCH[2]%.git}"
   number="${BASH_REMATCH[3]}"
+elif [[ "$input" =~ ^https://[A-Za-z0-9-]+\.zendesk\.com/agent/tickets/([0-9]+) ]] ||
+  [[ "$mode" == "on-call" && "$input" =~ ^#?([0-9]+)$ ]]; then
+  kind="oncall"
+  oncall_name="zd-${BASH_REMATCH[1]}"
+  oncall_ref="https://civis.zendesk.com/agent/tickets/${BASH_REMATCH[1]}"
+  [[ "$input" == https://* ]] && oncall_ref="$input"
+elif [[ "$input" =~ ^https://[A-Za-z0-9-]+\.pagerduty\.com/incidents/([A-Za-z0-9]+) ]]; then
+  kind="oncall"
+  oncall_name="pd-${BASH_REMATCH[1]}"
+  oncall_ref="$input"
+elif [[ "$mode" == "on-call" ]]; then
+  echo "Not a Zendesk ticket or PagerDuty incident"
+  exit 1
 elif key=$(claude-ticket key "$input" 2> /dev/null); then
   kind="ticket"
 else
@@ -56,7 +73,9 @@ else
   exit 1
 fi
 
-if [[ "$mode" == "auto" ]]; then
+if [[ "$kind" == "oncall" ]]; then
+  mode="on-call"
+elif [[ "$mode" == "auto" ]]; then
   if [[ "$kind" == "pr" ]]; then mode="review-medium"; else mode="work"; fi
 fi
 if [[ "$mode" == "work" && "$kind" == "pr" ]]; then
@@ -170,4 +189,41 @@ open_work_window() {
   echo "🎫 Started: $key:$1"
 }
 
-if [[ "$mode" == "work" ]]; then start_work; else start_review; fi
+# The opening prompt for an on-call agent. Triage runs without prod access first: VPN and the
+# Developer role are set up by hand, so the agent asks for them only when a theory needs them.
+oncall_prompt() {
+  local first
+  if [[ "$oncall_name" == zd-* ]]; then
+    first="/on-call:triage $oncall_ref"
+  else
+    first="Triage this PagerDuty incident for on-call: $oncall_ref. Read it with a PagerDuty tool if one is connected, otherwise ask me to paste it. Then follow the /on-call:triage steps for whatever ticket, service or job it points to."
+  fi
+  printf '%s\n\n%s' "$first" "Started from the Raycast on-call launcher. Do as much as you can without kubectl or prod console access: code, Zendesk, Jira and Confluence, Sumo logs, Datadog metrics, and read-only queries on the Civis Platform tables synced to Redshift (redshift-general, schema civis_platform). Only when you have a specific theory that needs live backend data those cannot show, check whether prod access is ready (civis_vpn status, then a read-only kubectl auth whoami on the production-green context). If it is not, stop and tell me what you want to check and why, and ask me to connect the VPN and assume the Developer role. Do not try to set those up yourself."
+}
+
+# On-call: window zd-<ticket> or pd-<incident> in the on-call session, started in ~/source.
+start_oncall() {
+  local session="on-call" name="$oncall_name" prompt cmd
+  prompt=$(oncall_prompt)
+  [[ -z "$notes" ]] || prompt+=$'\n\n'"Notes: $notes"
+  # shell_command appends notes as a separate argument, so clear them once they are in the prompt.
+  notes=""
+  cmd=$(shell_command claude "$prompt")
+
+  if ! tmux has-session -t "=$session" 2> /dev/null; then
+    tmux new-session -d -s "$session" -n "$name" -c "$HOME/source" "${env_args[@]+"${env_args[@]}"}" "$cmd"
+    echo "🚨 On-call started: $session:$name"
+    return 0
+  fi
+  if tmux list-windows -t "=$session" -F '#{window_name}' | grep -Fxq "$name"; then
+    focus_or_report "$session" "$name"
+  fi
+  tmux new-window -d -t "=$session:" -n "$name" -c "$HOME/source" "${env_args[@]+"${env_args[@]}"}" "$cmd"
+  echo "🚨 On-call started: $session:$name"
+}
+
+case "$mode" in
+  work) start_work ;;
+  on-call) start_oncall ;;
+  *) start_review ;;
+esac
