@@ -20,6 +20,8 @@
 !.chezmoitemplates/agent-context/*.md
 !dot_gemini/config/agents/*.md
 !dot_gemini/config/rules/*.md
+!dot_config/herdr-app/AGENTS.local.md
+!dot_config/herdr-core/templates/*.md
 !.claude/hookify.*.local.md
 !.opencode/**
 ./*.sh
@@ -27,7 +29,6 @@
 !*/*.sh
 !.opencode/*/*.md
 # Un-hide source files that the *.md and *.sh rules above caught by accident (privacy-scanned 12/05/2026)
-!dot_claude/worker-brief.md
 !dot_config/brain-backup/prompt.md
 !dot_config/brain-distill/*.md
 !dot_config/goal-checkup/prompt.md
