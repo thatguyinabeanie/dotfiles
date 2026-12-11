@@ -1,0 +1,2 @@
+{{ include "dot_config/herdr-app/.popup-launcher.js" }}
+export default popup({{ printf "nvim %s" (joinPath .chezmoi.sourceDir "docs/cheatsheets" | shellQuote) | toJson }});

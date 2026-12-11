@@ -1,0 +1,2 @@
+{ "place": "none", "title": "Git cheatsheet popup", "overlay": { "kind": "popup", "width": 1, "height": 1 },
+  "palette": [{ "title": "Git cheatsheet", "command": "mod.open", "args": { "name": "popup-git-cheatsheet" }, "words": "popup" }] }

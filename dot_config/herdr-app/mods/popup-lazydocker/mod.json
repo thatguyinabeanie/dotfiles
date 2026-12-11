@@ -1,0 +1,2 @@
+{ "place": "none", "title": "LazyDocker popup", "overlay": { "kind": "popup", "width": 1, "height": 1 },
+  "palette": [{ "title": "LazyDocker", "command": "mod.open", "args": { "name": "popup-lazydocker" }, "words": "popup" }] }

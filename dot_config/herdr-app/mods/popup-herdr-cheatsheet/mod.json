@@ -1,0 +1,2 @@
+{ "place": "none", "title": "Herdr cheatsheet popup", "overlay": { "kind": "popup", "width": 1, "height": 1 },
+  "palette": [{ "title": "Herdr cheatsheet", "command": "mod.open", "args": { "name": "popup-herdr-cheatsheet" }, "words": "popup" }] }

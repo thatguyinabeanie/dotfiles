@@ -1,0 +1,2 @@
+{ "place": "none", "title": "Edit mise.toml popup", "overlay": { "kind": "popup", "width": 1, "height": 1 },
+  "palette": [{ "title": "Edit mise.toml", "command": "mod.open", "args": { "name": "popup-mise-toml" }, "words": "popup" }] }

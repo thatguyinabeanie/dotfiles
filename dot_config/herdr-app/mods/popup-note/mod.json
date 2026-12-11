@@ -1,0 +1,2 @@
+{ "place": "none", "title": "Capture a note popup", "overlay": { "kind": "popup", "width": 1, "height": 1 },
+  "palette": [{ "title": "Capture a note", "command": "mod.open", "args": { "name": "popup-note" }, "words": "popup" }] }

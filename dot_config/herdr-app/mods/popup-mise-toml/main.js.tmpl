@@ -1,0 +1,2 @@
+{{ include "dot_config/herdr-app/.popup-launcher.js" }}
+export default popup({{ `nvim "$HOME/mise.toml" && chmod 600 "$HOME/mise.toml"` | toJson }});

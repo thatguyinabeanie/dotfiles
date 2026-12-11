@@ -93,6 +93,23 @@ Escape, until their command exits. Exit the application to return to the tiled p
   restoration workflow are implemented here. Herdr's native persistence is separate.
 - **Synchronization:** synchronized pane input is not configured.
 
+## Herdr desktop app
+
+No prefix. Popups open over the tab in the focused pane's folder and close when the program exits.
+The popups are also in the command palette (`Cmd+Shift+P`, search "popup").
+
+| Key | Action |
+|-----|--------|
+| `Cmd+Shift+r` | Show / hide the Reviews & tickets panel (Herdr + reviews layout only) |
+| `Cmd+Shift+l` | Switch layout (cycle to Herdr + reviews) |
+| `Cmd+Ctrl+g` | LazyGit popup |
+| `Cmd+Ctrl+d` | LazyDocker popup |
+| `Cmd+Ctrl+Shift+g` | Git cheatsheet popup |
+| `Cmd+Ctrl+Shift+c` | All cheatsheets popup |
+| `Cmd+Ctrl+e` | Edit `~/mise.toml` popup |
+| `Cmd+Ctrl+Shift+n` | Capture a note popup |
+| `Cmd+Ctrl+Shift+m` | This cheatsheet popup |
+
 ## Source and provisioning
 
 - Config: `dot_config/herdr/config.toml.tmpl` → `~/.config/herdr/config.toml`.
