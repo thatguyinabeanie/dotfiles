@@ -24,6 +24,18 @@ GitHub search cannot see a pending review on someone else's PR, which is why the
 
 Needs `MB_SLACK_USER_ID` in `~/.config/morning-brief/env`. A guard hook blocks any other Slack target.
 
+## sweep-digest (work Mac)
+
+| Command | What it does |
+|---------|--------------|
+| `sweep-digest --dry-run --now` | Gather the local data and print the prompt and claude command; no model call, nothing sent |
+| `sweep-digest --dry-run --now --first-of-day` | Same, for the start-of-day edition (replaces the old morning brief) |
+| `sweep-digest --send` | One guarded Haiku call that reads Slack and email and DMs you the sweep |
+| `morning-brief --data-only` | Print the brief's local data blocks (sprint, availability, PR lists, yesterday); no model call |
+
+launchd runs `sweep-digest --send` on weekdays at 08:00 through 17:00 (hourly). The first successful run of the day is the
+start-of-day edition. Pause it with `~/.local/state/assistant/claude-paused`, `autonomy-off`, or `vacation`.
+
 ## tech-radar (work Mac)
 
 | Command | What it does |

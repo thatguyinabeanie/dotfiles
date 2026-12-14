@@ -43,6 +43,15 @@ my behalf", relay my answers as typed chat replies to each agent (never answer a
 - The sweep never posts, comments, answers prompts, or merges. Re-check passes (step 5, item 5) repeat the same gather.
 - After the last relay of a sweep, run `sweep-state mark`. It records the time the next sweep uses as its Slack and email cutoff.
 
+## Hourly digest (report only)
+
+- `sweep-digest` runs weekdays at 08:00 to 17:00, at :00, and DMs you every hour, even when nothing changed (decided 12/14/2026).
+- It runs the same zero-token scripts, then ONE guarded Haiku call that reads Slack and email and sends the DM. The call can send only to your own DM, once per run.
+- It keeps its own snapshot (`SWEEP_SNAPSHOT_DIR=~/.local/state/assistant/sweep-hourly`), so this sweep's "what changed" baseline is unchanged.
+- It never asks questions, never relays to agents, and never confirms holds.
+- The first successful run of the day is the start-of-day edition (Today, or This week on Mondays). It replaced the morning-brief job on 12/14/2026; `morning-brief --data-only` supplies its data.
+- Pause it with the flag file `~/.local/state/assistant/claude-paused` or `autonomy-off` (any run), or `vacation` (the day's runs).
+
 ## Token budget
 
 - Scripts gather data (zero tokens). Haiku for the Atlassian MCP fallback if `jira-inbox` fails, and for calendar and meeting-notes retrieval. Slack and email are a few direct connector calls from the main session. No Sonnet or Opus subagents for gathering.

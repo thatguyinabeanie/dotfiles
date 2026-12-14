@@ -4,7 +4,8 @@
 #   day-of-month: a number, or "*"
 # Keep these in step with the StartCalendarInterval in each job's plist (Library/LaunchAgents).
 # Not listed on purpose: brain-backup (hourly; its own work-hours and vacation guards decide, and the next
-# allowed hour is its catch-up) and reminders-tick (every minute).
+# allowed hour is its catch-up), reminders-tick (every minute), and sweep-digest (hourly on weekdays; the next hourly
+# run is its catch-up).
 self-reflect.daily|1-5|17:30|*|$HOME/.local/bin/self-reflect daily
 self-reflect.weekly|5|16:00|*|$HOME/.local/bin/self-reflect weekly
 self-reflect.monthly|*|09:00|1|$HOME/.local/bin/self-reflect monthly
@@ -14,10 +15,11 @@ mise-upgrade|1|10:00|*|$HOME/.local/bin/mise upgrade --yes
 # powered-off Mac boots; habits runs at 12:xx and 21:xx, and its row uses the later time.
 collect-agent-sessions|*|06:40|*|$HOME/.local/bin/brain-auto collect agent-sessions
 collect-habits|*|21:35|*|$HOME/.local/bin/brain-auto collect habits
-# morning-brief (12/10/2026): the local brief replaces the cloud brief, because only the local one can read GitHub.
-# Work machines only (the plist is ignored on home machines). Keep 09:00 in step with its plist.
+# morning-brief (12/10/2026): the local brief replaced the cloud brief, because only the local one can read GitHub.
+# The row is retired: replaced by the hourly sweep-digest on 12/14/2026 (its first run of the day is the start-of-day
+# edition). Also skipped on purpose: sweep-digest itself, because a catch-up run would only duplicate the next hourly run.
 {{ if .WORK_ENVIRONMENT -}}
-morning-brief|1-5|09:00|*|$HOME/.local/bin/morning-brief --send
+# morning-brief|1-5|09:00|*|$HOME/.local/bin/morning-brief --send
 # tech-radar (12/10/2026): weekly readiness check, Mondays. Keep 08:30 in step with tech_radar.schedule in automations.yaml.
 tech-radar|1|08:30|*|$HOME/.local/bin/tech-radar run
 {{ end -}}

@@ -22,6 +22,9 @@ holds.json, and the PR URLs in the optional `watch` file (one URL per line, # co
 
 State: ${XDG_STATE_HOME:-~/.local/state}/assistant/sweep/  (snapshot.json, snapshot.prev.json, holds.json, watch, last-sweep)
 Settings (environment): PR_INBOX_OWNER is passed through to pr-inbox; BRAINS_CONF overrides the brains.conf path.
+  SWEEP_SNAPSHOT_DIR, when set, moves ONLY snapshot.json, snapshot.prev.json and last-sweep to that directory
+  (holds.json and watch stay in the shared dir). The hourly sweep-digest job uses it so it does not shift the
+  interactive sweep's "what changed" baseline.
 Exit: non-zero with a one-line message on stderr when gh, pr-inbox or a needed file fails.
 """
 import argparse
@@ -36,11 +39,13 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "assistant" / "sweep"
-SNAPSHOT = STATE_DIR / "snapshot.json"
-SNAPSHOT_PREV = STATE_DIR / "snapshot.prev.json"
+# Optional separate home for the baseline files (see docstring); everything else stays in STATE_DIR.
+SNAP_DIR = Path(os.environ["SWEEP_SNAPSHOT_DIR"]) if os.environ.get("SWEEP_SNAPSHOT_DIR") else STATE_DIR
+SNAPSHOT = SNAP_DIR / "snapshot.json"
+SNAPSHOT_PREV = SNAP_DIR / "snapshot.prev.json"
 HOLDS = STATE_DIR / "holds.json"
 WATCH = STATE_DIR / "watch"
-LAST_SWEEP = STATE_DIR / "last-sweep"
+LAST_SWEEP = SNAP_DIR / "last-sweep"
 
 PR_FIELDS = ("state,isDraft,reviewDecision,mergeable,mergedAt,mergeCommit,headRefOid,"
              "latestReviews,statusCheckRollup,title,url")
@@ -99,7 +104,7 @@ def read_json(path, default):
 
 
 def write_json(path, data):
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(path.name + ".tmp")
     tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
     os.replace(tmp, path)
@@ -332,7 +337,7 @@ def cmd_snapshot(args):
             states = gone_states([k for k, _, _ in diff["GONE"]])
             diff = diff_snapshots(prev, cur, states)
     if not args.dry_run:
-        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        SNAP_DIR.mkdir(parents=True, exist_ok=True)
         if SNAPSHOT.exists():
             os.replace(SNAPSHOT, SNAPSHOT_PREV)
         write_json(SNAPSHOT, cur)
@@ -604,7 +609,7 @@ def cmd_comment(args):
 # ---------- mark / since ----------
 
 def cmd_mark(_args):
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    SNAP_DIR.mkdir(parents=True, exist_ok=True)
     LAST_SWEEP.write_text(f"{int(time.time())}\n")
     print(f"marked {LAST_SWEEP.read_text().strip()}")
 

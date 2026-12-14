@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+{{- if and (eq .chezmoi.os "darwin") (eq .WORK_ENVIRONMENT true) }}
+# Load the sweep-digest LaunchAgent (work machines only). Reruns when the plist changes.
+# plist hash: {{ include "Library/LaunchAgents/com.user.sweep-digest.plist.tmpl" | sha256sum }}
+set -euo pipefail
+
+plist="{{ .chezmoi.homeDir }}/Library/LaunchAgents/com.user.sweep-digest.plist"
+bin="{{ .chezmoi.homeDir }}/.local/bin/sweep-digest"
+domain="gui/$(id -u)"
+
+mkdir -p "{{ .chezmoi.homeDir }}/.local/log" "{{ .chezmoi.homeDir }}/.local/state/assistant"
+# bootout first so a changed schedule is picked up; ignore "not loaded".
+launchctl bootout "$domain/com.user.sweep-digest" 2>/dev/null || true
+if [ ! -x "$bin" ]; then
+  echo "⚠️  sweep-digest not loaded: $bin is missing" >&2
+  exit 0
+fi
+launchctl bootstrap "$domain" "$plist"
+echo "⏳ sweep-digest scheduled (weekdays, hourly 08:00 to 17:00)"
+{{- end }}

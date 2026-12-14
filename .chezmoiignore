@@ -50,10 +50,13 @@ Library/LaunchAgents/com.user.brain-backup.plist
 Library/LaunchAgents/com.user.reminders-tick.plist
 {{- end }}
 
-# The morning brief and tech-radar run only on work machines (they DM you; the brief reads work GitHub)
+# tech-radar and sweep-digest run only on work machines (they DM you; the digest reads work GitHub, Slack and email).
+# The morning-brief script itself stays on every machine: sweep-digest calls `morning-brief --data-only`.
 {{- if ne .WORK_ENVIRONMENT true }}
-Library/LaunchAgents/com.user.morning-brief.plist
-.chezmoiscripts/macos/958-load-morning-brief.sh
+.local/bin/sweep-digest
+Library/LaunchAgents/com.user.sweep-digest.plist
+.chezmoiscripts/macos/960-load-sweep-digest.sh
+.chezmoiscripts/macos/961-retire-morning-brief-job.sh
 .local/bin/tech-radar
 Library/LaunchAgents/com.user.tech-radar.plist
 .chezmoiscripts/macos/959-load-tech-radar.sh

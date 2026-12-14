@@ -1,0 +1,43 @@
+{{- /* Work machines only: renders to an empty file elsewhere, and chezmoi does not create empty files.
+       The script repeats its own guards (weekday and hour window, pause flags, vacation flag). */ -}}
+{{- if eq .WORK_ENVIRONMENT true -}}
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.user.sweep-digest</string>
+    <!-- Report-only attention sweep, one Slack DM to yourself every run. It replaced the morning brief job on
+         12/14/2026: the first run of the day is the start-of-day edition. Runs the script directly, not through
+         job-catchup: a catch-up run would only duplicate the next hourly run, so there is no catchup.conf row. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>{{ .chezmoi.homeDir }}/.local/bin/sweep-digest</string>
+        <string>--send</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>HOME</key>
+        <string>{{ .chezmoi.homeDir }}</string>
+        <!-- python3 comes from the mise shims; claude is in .local/bin or homebrew. Same PATH as the morning brief. -->
+        <key>PATH</key>
+        <string>{{ .chezmoi.homeDir }}/.local/bin:{{ .chezmoi.homeDir }}/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    </dict>
+    <!-- Weekdays Mon-Fri (1-5), minute 0, hours 08 through 17: 10 runs a day, 50 entries. -->
+    <key>StartCalendarInterval</key>
+    <array>
+{{- range $weekday := untilStep 1 6 1 }}
+{{- range $hour := untilStep 8 18 1 }}
+        <dict><key>Weekday</key><integer>{{ $weekday }}</integer><key>Hour</key><integer>{{ $hour }}</integer><key>Minute</key><integer>0</integer></dict>
+{{- end }}
+{{- end }}
+    </array>
+    <key>StandardOutPath</key>
+    <string>{{ .chezmoi.homeDir }}/.local/log/sweep-digest.log</string>
+    <key>StandardErrorPath</key>
+    <string>{{ .chezmoi.homeDir }}/.local/log/sweep-digest.log</string>
+    <key>RunAtLoad</key>
+    <false/>
+</dict>
+</plist>
+{{- end }}

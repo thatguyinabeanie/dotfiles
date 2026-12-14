@@ -2,7 +2,14 @@
 # morning-brief: start-of-day brief as a Slack DM to yourself (macOS, work machine only).
 # Weekdays get the daily edition, Mondays the bigger start-of-week edition.
 #
-# Usage: morning-brief [--dry-run | --send] [--monday] [--now] [--title TEXT] [--model NAME]
+# NOTE (12/14/2026): the hourly sweep-digest job replaced the scheduled morning brief (its start-of-day edition covers
+# everything below). This script stays because sweep-digest calls `morning-brief --data-only` for the zero-token data.
+# The brief itself can still be run by hand.
+#
+# Usage: morning-brief [--dry-run | --send | --data-only] [--monday] [--now] [--title TEXT] [--model NAME]
+#   --data-only print the local data blocks (sprint, availability, holidays, priorities, review baseline, pr-inbox lists,
+#               yesterday's pushes and pull requests, the Monday goal check-up) and exit 0: no model call, nothing sent,
+#               and no weekday, time, or vacation guard (the work-machine guard still applies)
 #   --dry-run   (default) build the brief and print it; send nothing
 #   --send      also DM it to yourself (one Slack message, to MB_SLACK_USER_ID only)
 #   --monday    force the Monday edition (otherwise it is automatic on Mondays)
@@ -66,17 +73,18 @@ LOG_FILE="$STATE_DIR/morning-brief.log"
 VACATION_FLAG="$STATE_DIR/vacation"
 WORK_ENV="${XDG_CONFIG_HOME:-$HOME/.config}/brain-backup/env"
 
-SEND=0 FORCE_MONDAY=0 NOW=0 TITLE="" MODEL_ARG=""
+SEND=0 FORCE_MONDAY=0 NOW=0 DATA_ONLY=0 TITLE="" MODEL_ARG=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run) SEND=0 ;;
     --send) SEND=1 ;;
+    --data-only) DATA_ONLY=1; NOW=1 ;;
     --monday) FORCE_MONDAY=1 ;;
     --now) NOW=1 ;;
     --title) TITLE="${2:?--title needs text}"; shift ;;
     --model) MODEL_ARG="${2:?--model needs a name}"; shift ;;
     -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
-    *) echo "usage: morning-brief [--dry-run|--send] [--monday] [--now] [--title TEXT] [--model NAME]" >&2; exit 2 ;;
+    *) echo "usage: morning-brief [--dry-run|--send|--data-only] [--monday] [--now] [--title TEXT] [--model NAME]" >&2; exit 2 ;;
   esac
   shift
 done
@@ -120,7 +128,7 @@ LATEST_HOUR="${MB_LATEST_HOUR:-13}"
 DOW=$(date +%u)
 HOUR=$((10#$(date +%H)))
 if [ "$NOW" -eq 1 ]; then
-  log "guards (weekday, late, vacation): skipped by --now"
+  [ "$DATA_ONLY" -eq 1 ] || log "guards (weekday, late, vacation): skipped by --now"
 else
   # (b) weekday and not too late
   if [ "$DOW" -gt 5 ]; then log "skip: weekend (day $DOW)"; exit 0; fi
@@ -133,8 +141,8 @@ else
 fi
 find "$STATE_DIR" -maxdepth 1 -name 'morning-brief.sent-*' -mtime +7 -delete 2>/dev/null || true
 
-[ -f "$PROMPT_FILE" ] || { log "ERROR: prompt not found: $PROMPT_FILE"; banner "Prompt not found, see log"; exit 1; }
-if [ "$SEND" -eq 1 ] && [ -z "${MB_SLACK_USER_ID:-}" ]; then
+[ "$DATA_ONLY" -eq 1 ] || [ -f "$PROMPT_FILE" ] || { log "ERROR: prompt not found: $PROMPT_FILE"; banner "Prompt not found, see log"; exit 1; }
+if [ "$SEND" -eq 1 ] && [ "$DATA_ONLY" -eq 0 ] && [ -z "${MB_SLACK_USER_ID:-}" ]; then
   log "ERROR: MB_SLACK_USER_ID not set (see $CONFIG_DIR/env)"; banner "Slack user ID not configured, see log"; exit 1
 fi
 
@@ -269,6 +277,7 @@ block_yesterday() {
 }
 
 DATA="$(block_sprint; echo; block_radar; echo; block_holidays; echo; block_todo; echo; block_jira; echo; block_github; echo; block_yesterday; echo; block_goals)"
+if [ "$DATA_ONLY" -eq 1 ]; then printf '%s\n' "$DATA"; exit 0; fi
 
 # ---- the one Claude call ------------------------------------------------------
 MODE=dry-run; [ "$SEND" -eq 1 ] && MODE=send

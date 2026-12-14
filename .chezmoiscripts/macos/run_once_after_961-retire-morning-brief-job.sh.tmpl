@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+{{- if and (eq .chezmoi.os "darwin") (eq .WORK_ENVIRONMENT true) }}
+# One-time cleanup (12/14/2026): the hourly sweep-digest replaced the morning-brief job. Removing the plist and load
+# script from source leaves the old job loaded, so unload it and delete its plist. The morning-brief script stays
+# (sweep-digest calls `morning-brief --data-only`).
+set -euo pipefail
+
+launchctl bootout "gui/$(id -u)/com.user.morning-brief" 2>/dev/null || true
+rm -f "{{ .chezmoi.homeDir }}/Library/LaunchAgents/com.user.morning-brief.plist"
+{{- end }}

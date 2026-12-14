@@ -14,7 +14,7 @@ no pending review and is older than one day (so a review that was just launched 
 `--no-prune` leaves the file untouched (used by dry runs).
 
 Settings (environment):
-  PR_INBOX_OWNER   limit searches to one GitHub org or user (the morning brief passes MB_GH_OWNER)
+  PR_INBOX_OWNER   limit searches to one GitHub org or user (morning-brief --data-only and sweep-digest pass MB_GH_OWNER)
 State: ${XDG_STATE_HOME:-~/.local/state}/assistant/pr-inbox/watch (one "epoch<TAB>url" per line)
 Exit: non-zero with a one-line message on stderr when gh fails. Nothing here writes to GitHub.
 """
