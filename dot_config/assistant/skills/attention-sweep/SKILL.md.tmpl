@@ -5,6 +5,28 @@
 Find everything waiting on me, find the Claude session that owns each item, then walk me
 through the items one at a time.
 
+## Scope at a glance (as of 12/14/2026)
+
+Trigger phrases include "do a sweep", "is anything waiting for my input?", "do any agents need me?",
+and "is anything no longer blocking us?". Every sweep covers all of these, not just PRs or prompts:
+
+| Area | What to report | Step |
+|---|---|---|
+| GitHub | My PRs (ready to merge, feedback, threads), review requests, my unsubmitted pending reviews | 1b |
+| Jira | My tickets, in-sprint or not | 1a |
+| Agent panes | Permission prompts **and** agents waiting on a plain chat reply (real decision vs check-in); panes I talk to directly go under "you're on it" | 1c, 4 |
+| Slack | DMs and mentions since the last sweep; deploys and failures in `#notifications-prod` | 1e |
+| PagerDuty | Open incidents from the PagerDuty Slack DM when I'm on call, listed first | 1e |
+| Calendar | Meetings through the next workday with prep (Mondays: the week); fetched once a day | 1f |
+| Gemini notes | Notes of meetings that ended since the last sweep: my action items, decisions | 1g |
+| Work brain | `Priorities.md`, `Todo.md`, `Queue.md`, tracking notes (for example the Ruby CVE path) | 1d, 1d2 |
+| What changed | No longer blocking, newly blocked (dismissed approvals, failed CI), still blocking and on whom, teammates' new PRs touching my work, confirmed deploys | 4b |
+| Pushes | Open any delegated push I have not seen in Chrome | 5.3 |
+
+Then: one overview message, questions back to back with the question prompt, all answers relayed
+to the owning agents in one batch, and a re-check until nothing waits on me. When I say "respond on
+my behalf", relay my answers as typed chat replies to each agent (never answer a permission prompt).
+
 ## Who runs the sweep (hybrid, decided 12/14/2026)
 
 - In ONE message, start all three in parallel:

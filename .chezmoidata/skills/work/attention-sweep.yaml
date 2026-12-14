@@ -1,5 +1,5 @@
 skills:
   attention-sweep:
-    description: "Use when the user asks what needs their attention, what is waiting on them, or what work is pending, or types /attention-sweep. Covers PR reviews to submit or answer, feedback on their PRs, tickets, and finding the Claude sessions that own each item."
+    description: "Use when the user asks what needs their attention, what is waiting on them, whether any agent needs their input, what is no longer blocking, or what work is pending, or types /attention-sweep or says do a sweep. Covers PRs and reviews, Jira, agent panes (permission prompts and plain chat questions), Slack DMs and deploys, PagerDuty when on call, the calendar and Gemini meeting notes, and blockers that changed since the last sweep; then asks questions one at a time and relays answers to the owning agents."
     group: work
     environments: [work]
