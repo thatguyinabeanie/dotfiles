@@ -98,9 +98,21 @@ Do this only for items I am about to discuss, not for every item. Search transcr
 - Signals that it **likely matters**: the ticket is in the current sprint, a human reviewer is waiting, the ticket is in Code Review or Owner Review, or someone else is blocked.
 - Never drop an item silently. Show "probably low priority" as its own short list with a one-line reason, and let me confirm or override. Rows I confirm move into the parked table in `Priorities.md` (commit and push the note).
 
+## 4b. Blockers and what changed (every sweep)
+
+Add a "what changed" part to the overview, so I see unblocks and new blockers without asking:
+- Keep a snapshot of the last sweep at `~/.local/state/assistant/sweep-last.md`: one line per tracked PR or ticket (`repo#N | state | draft | review decision | mergeable | approvers | time`). Read it before presenting, then rewrite it after. The first sweep of a day has no earlier state for new items: say so.
+- Tracked items: my open in-sprint PRs, PRs and tickets named in the work brain's project notes and `Todo.md` (for example the Ruby CVE path, the Quick analyses and Datasets stacks), the PRs my blocked tickets wait on, and PRs I reviewed.
+- Report these, each with a plain description and links:
+  - **No longer blocking:** an approval arrived, a dependency merged or deployed (confirm a deploy in `#notifications-prod`, matching the commit, not just a merge), a ticket's blocker closed, CI turned green.
+  - **Newly blocked or worse:** an approval was dismissed (a force-push or restack dismisses approvals; compare each PR's review states), CI failed, a conflict appeared, a stack's base PR still lacks approval.
+  - **Still blocking:** what each blocked ticket or PR waits on, and on whom.
+  - **New PRs and comments from teammates that touch my work** (for example a teammate opening a PR that my ticket depends on), and new review requests.
+- Why: on 12/14/2026 the user asked "is there anything that was previously blocking us that is no longer blocking us?" and said these are the kinds of things that belong in an attention sweep.
+
 ## 5. Present, then go one item at a time
 
-1. Show one short grouped list: needs you now (P0 and P1 first), probably low priority, waiting on others, done. Put the owning session next to each item. Name parked items in one line.
+1. Show one short grouped list: needs you now (P0 and P1 first), what changed (step 4b), probably low priority, waiting on others, done. Put the owning session next to each item. Name parked items in one line.
    - Include the work brain items from step 1 (d2) in the same groups, tagged with their source (for example `Todo.md > Waiting on you`) and as-of date. Drop a brain item when a Jira ticket or PR already in the list covers it (match by ticket key, PR number, or clear title overlap) and show the brain source next to that existing row instead. Apply the same `Priorities.md` tiers to brain items. Brain notes can be stale, so re-check an item's live state (ticket, PR, pane) before presenting it as open.
 2. That list is one message and asks nothing. Then ask the questions with the AskUserQuestion tool (the question prompt), never as prose asking for several answers at once:
    - One question per prompt by default. Put the item's plain description and needed context in the question text, since I may see only the dialog. Recommended option first, labeled "(Recommended)".
