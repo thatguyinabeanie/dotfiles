@@ -5,16 +5,21 @@
 Find everything waiting on me, find the Claude session that owns each item, then walk me
 through the items one at a time.
 
-## Who runs the sweep
+## Who runs the sweep (hybrid, decided 12/14/2026)
 
-- The main session never runs the sweep inline. It spawns ONE background subagent on Sonnet (`model: sonnet`, named `[Sonnet] attention-sweep`) that does steps 1 to 4: gathering, fresh re-checks, finding owner sessions and panes, and ranking. The main session stays free to talk to me.
-- The subagent returns a compact ranked list. Per item: a plain description, PR or ticket links, what it needs from me, lettered options with a recommendation, and the owning tmux target (`session:window` plus pane id). It never posts, comments, answers prompts, or types into panes.
-- The main session presents the items one at a time (step 5). Right before each one, it does one quick check of that pane to make sure I have not already answered, switches my tmux to it if the item is still open, and relays my answers. Re-check passes after I answer everything (step 5, item 5) are new background runs of the same subagent.
-- Why: on 12/14/2026 the user asked for sweeps to run as a subagent, on Sonnet, to keep the main agent free for their input.
+- In ONE message, start all three in parallel:
+  1. **Scripts, run by the main session itself (no subagent):** one Bash call that runs `jira-inbox`, the three `pr-inbox` calls (step 1b), and `claude-pane-digest --only-asking`. Their output is already compact.
+  2. **`[Haiku] attention-sweep slack`** (background, `model: haiku`): step 1e. Returns compact lines only.
+  3. **`[Haiku] attention-sweep calendar`** (background, `model: haiku`): step 1f. Returns raw facts per event (time, title, attendees, description links, matching brain notes). The main session writes the prep lines.
+- Haiku retrievers report facts, never judgments: no ranking and no deciding whether a pane question is real.
+- The main session does steps 2 to 5: dedupe, priority, real prompt vs suggested text, prep lines, then the overview message and questions. Before asking about an item, it re-captures that pane once.
+- **Skip panes the user is talking to directly.** If the most recent input in a pane came from the user (not one of my relays, which start with "User answer", "FYI from", or "Orchestrator"), list the item under "you're on it" and don't ask about it. Why: on 12/14/2026 the user answered a sweep question with "i am talking to that agent directly already."
+- Why hybrid: on 12/14/2026 the user chose it over a Workflow (every workflow step is a model call, so scripts would need an agent) and over one Sonnet agent (about 130k tokens a run). Compare token use on the first runs.
+- The sweep never posts, comments, answers prompts, or merges. Re-check passes (step 5, item 5) repeat the same three-part gather.
 
 ## Token budget
 
-- Scripts gather data (zero tokens). Inside the sweep subagent, Haiku only for the Atlassian MCP fallback if `jira-inbox` fails. No Opus for gathering.
+- Scripts gather data (zero tokens). Haiku for the Atlassian MCP fallback if `jira-inbox` fails, and for Slack and calendar retrieval. No Sonnet or Opus subagents for gathering.
 - Never paste raw `gh` or `jq` JSON into this session. Read only the compact outputs below.
 
 ## 1. Gather (parallel, token-lean)
@@ -44,7 +49,7 @@ To read recent comments on one ticket, use `acli jira workitem comment list --ke
 
 Known limits (verified 12/10/2026): the Slack MCP has no unread-count tool, and a search for messages from the GitHub app did not find its DM. The GitHub app DM mostly repeats events that `pr-inbox` already shows (review requested, replied, approved, new PR), so verify those against GitHub with `gh pr view`. When I paste a screenshot of Slack, read it and verify the items it shows against GitHub before presenting them.
 
-**f. Calendar (read-only, Google Calendar MCP; load `list_events` via ToolSearch).** The sweep subagent does this itself:
+**f. Calendar (read-only, Google Calendar MCP; load `list_events` via ToolSearch).** Run by the `[Haiku] attention-sweep calendar` retriever, which returns facts; the main session writes the prep:
 - Every sweep: list my events from now to the end of the next workday. For each meeting I'm attending (skip declined ones, personal holds with no other attendees, and Onyx Office Hours, which the user said to ignore on 12/14/2026), give the time, title, who is in it, and a one-line "prep": what to bring or decide. Base prep on evidence: the event description and attached docs, the Jira tickets, PRs, or brain notes it names (search the work brain for the meeting title or the people in it), and open items from this sweep that involve the same people. If there is nothing to prepare, say "no prep". Flag meetings starting in the next 2 hours first.
 - On Mondays (or the first sweep of a week): also list the rest of the week (through Friday), grouped by day, with one line each. Call out anything that needs prep ahead of time (a demo, a review, sprint review or planning, a 1:1 with an open topic), conflicts or double bookings, and out-of-office days from the work brain's `civis/Team Radar.md`.
 - Never accept, decline, create, or edit events. Calendar items go in the overview list under their own heading ("📅 Coming up"); prep that needs my decision becomes a question in step 5.
