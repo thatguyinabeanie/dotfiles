@@ -12,14 +12,12 @@ this skill is the explicit "do it now" pass.
 | Brain | Path | Holds |
 |---|---|---|
 | Personal work | directory set in `~/.config/assistant/brains.conf` (`WORK_BRAIN_DIR`) | Private work thinking: projects, people (work facts only), me (goals, meetings, history), machine setup, daily summaries |
-| Shared work | the shared work knowledge repo (`SHARED_BRAIN_DIR` in `~/.config/assistant/brains.conf`) | Work system knowledge written for teammates. Not cloned here yet: list items for it in the report instead of writing |
 
 Routing rules, in order:
 
-1. Work system knowledge useful to teammates (how a system works, glossary) → shared work brain.
-2. Anything else about the user's work → personal work brain.
-3. Personal items → write nothing. The personal brain is read-only on this Mac, so list them in the report for the home Mac.
-4. Not sure → personal work brain's `daily/` note for today, tagged `#triage`.
+1. Anything about the user's work → personal work brain. (The shared team brain no longer exists, user 12/14/2026.)
+2. Personal items → write nothing. The personal brain is read-only on this Mac, so list them in the report for the home Mac.
+3. Not sure → personal work brain's `daily/` note for today, tagged `#triage`.
 {{- else -}}
 ## Brains and what goes where
 
@@ -51,6 +49,6 @@ contains no secrets or private details), also propose promoting a short rule int
 
 {{ template "skills/brain-guardrails.md" . -}}
 {{ if eq .WORK_ENVIRONMENT true -}}
-- **Ask before pushing:** Never push the work brain or the shared brain without asking.
+- **Ask before pushing:** Never push the work brain without asking (the standing commit-and-push rule in the user's CLAUDE.md covers routine brain commits).
 {{ end -}}
 - **No raw dumps:** Never copy whole connector outputs (emails, Slack threads, page dumps); summarize and link instead.
