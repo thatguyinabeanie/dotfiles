@@ -98,6 +98,10 @@ Do this only for items I am about to discuss, not for every item. Search transcr
 
 - Start with `agent-status list`: it lists tmux windows whose agent set a status (hooks and workers set it); take `needs-you` and `permission` first, then `blocked`. The digest is the fallback for panes with no status.
 - Panes flagged `[ASKING]` or `[PERMISSION]` in the digest show a question, a menu, or a permission prompt.
+- **Agents also wait for a plain chat reply, with no prompt or menu.** For every idle agent pane (not working, no spinner), read the end of its last message, not just the digest flags: a question mark, "Waiting on you", "⏳", "your OK", "go-ahead", "Tell me what to edit", "Want me to", "Should I", "Which option", "For you to decide". Sort what you find:
+  - **Real decision:** the agent cannot move until I answer (approve a draft, pick an option, give a value). These go in "needs you" and become questions, or "you're on it" when I am talking to that agent.
+  - **Check-in only:** a generic "continue, pause, or switch?" after finished work. List these in one line so I know the agent is idle, and don't ask about them.
+  Why: on 12/14/2026 the user said agents sometimes wait for text input in a new chat message, not only on permission prompts.
 - Never approve a permission prompt for me. Show what it wants and tell me which key to press in that pane.
 - Before reporting anything that asks for my input (prompt, question, menu), re-capture that pane right then and confirm I have not already answered it. If I have, report it as resolved. If not, switch my tmux client to it (`tmux switch-client -c <most recently active client> -t <pane>`), then explain it.
 
