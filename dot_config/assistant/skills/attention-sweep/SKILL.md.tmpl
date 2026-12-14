@@ -95,6 +95,7 @@ Do this only for items I am about to discuss, not for every item. Search transcr
    - One question per prompt by default. Put the item's plain description and needed context in the question text, since I may see only the dialog. Recommended option first, labeled "(Recommended)".
    - Batch several questions into one prompt (up to 4) only when they are logically grouped, for example two decisions about the same PR or stack. Unrelated items each get their own prompt, back to back.
    - Items that need me to act elsewhere (submit a pending review on GitHub) are listed, not asked.
+   - Ask all the questions back to back first, with no relaying in between. Only after the last answer, relay every answer to its owning pane in one batch (step 3), then report what was sent in one short message. Why: on 12/14/2026 the user asked to streamline: all questions back to back, then delegate.
    - Why: on 12/14/2026 the user said they like one message listing everything, but do not want to answer everything at once.
 3. Relay my answer to the owning session by pane id:
    - `tmux send-keys -t <pane> -l "<message>"`
