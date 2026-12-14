@@ -50,6 +50,8 @@ my behalf", relay my answers as typed chat replies to each agent (never answer a
 - It keeps its own snapshot (`SWEEP_SNAPSHOT_DIR=~/.local/state/assistant/sweep-hourly`), so this sweep's "what changed" baseline is unchanged.
 - It never asks questions, never relays to agents, and never confirms holds.
 - The first successful run of the day is the start-of-day edition (Today, or This week on Mondays). It replaced the morning-brief job on 12/14/2026; `morning-brief --data-only` supplies its data.
+- If GitHub rate-limits a run, `sweep-state` keeps its old snapshot baseline and exits 75, and the DM still goes out with a `:warning:` line (decided 12/14/2026). After that send, the same run waits for the reset plus 30 seconds (never past the next :00 minus 4 minutes), re-checks GitHub, and sends a second short DM with the PR updates, composed without a model.
+- If the reset is too late or GitHub is still limited, no second DM is sent. `~/.local/state/assistant/sweep-hourly/github-pending` records it, and the next hourly DM opens with "GitHub is back".
 - Pause it with the flag file `~/.local/state/assistant/claude-paused` or `autonomy-off` (any run), or `vacation` (the day's runs).
 
 ## Token budget

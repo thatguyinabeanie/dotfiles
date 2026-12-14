@@ -25,7 +25,15 @@ Settings (environment): PR_INBOX_OWNER is passed through to pr-inbox; BRAINS_CON
   SWEEP_SNAPSHOT_DIR, when set, moves ONLY snapshot.json, snapshot.prev.json and last-sweep to that directory
   (holds.json and watch stay in the shared dir). The hourly sweep-digest job uses it so it does not shift the
   interactive sweep's "what changed" baseline.
-Exit: non-zero with a one-line message on stderr when gh, pr-inbox or a needed file fails.
+  sweep-state rate-limit                       print the RATE LIMITED line (reset from a GraphQL rateLimit probe plus `gh api rate_limit`)
+
+Rate limits: when GitHub rate-limits gh or pr-inbox, `snapshot` does NOT rotate or write snapshot.json (the old baseline
+is kept for a retry), prints `RATE LIMITED: github, resets <h:mm AM/PM> (<epoch>)` and exits 75 (EX_TEMPFAIL). It counts
+as rate limited when a pr-inbox call fails with rate-limit wording, or when more than half of the PR fetches fail and one
+failure mentions a rate limit. `holds check` prints what it could, then the same line, and exits 75. If neither probe
+reads an exhausted bucket (a secondary limit), the reset is now + 15 minutes and the line ends with
+`, reset unknown`.
+Exit: non-zero with a one-line message on stderr when gh, pr-inbox or a needed file fails; 75 when rate limited.
 """
 import argparse
 import datetime as dt
@@ -55,7 +63,81 @@ COMMENT_URL = re.compile(
     r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(pull|issues)/([0-9]+)"
     r"#(issuecomment-|discussion_r|pullrequestreview-)([0-9]+)$")
 POOL = 6
+UNKNOWN = "unknown (GitHub rate-limited)"
+EX_TEMPFAIL = 75
+# gh and pr-inbox wording for a rate limit. 403 and 429 count only with rate wording (a bare 403 is usually SAML or permissions).
+RATE_LIMIT_RE = re.compile(
+    r"rate[\s_-]*limit|abuse[\s_-]*detection|too many requests"
+    r"|\b(?:403|429)\b[^\n]*\b(?:rate|limit(?:ed)?|retry|too many|abuse)\b"
+    r"|\b(?:rate|limit(?:ed)?|too many|abuse)\b[^\n]*\b(?:403|429)\b", re.I)
 CI_FAIL = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED", "ERROR"}
+
+
+class RateLimited(Exception):
+    """GitHub rate-limited gh or pr-inbox; callers must not save partial results."""
+
+
+class GhError(RuntimeError):
+    def __init__(self, msg, rate_limited=False):
+        super().__init__(msg)
+        self.rate_limited = rate_limited
+
+
+def is_rate_limited(text):
+    """Pure: does this gh or pr-inbox output (stderr plus stdout) say GitHub rate-limited the call?"""
+    return bool(RATE_LIMIT_RE.search(text or ""))
+
+
+def batch_rate_limited(raws):
+    """Pure: more than half of the fetches failed and at least one failure mentions a rate limit."""
+    raws = list(raws)
+    errors = [r for r in raws if "error" in r]
+    return len(errors) * 2 > len(raws) and any(r.get("rate_limited") for r in errors)
+
+
+def graphql_reset():
+    """Reset epoch when the GraphQL bucket is exhausted, else None. `gh api rate_limit` can report GraphQL as healthy while
+    every GraphQL call fails, so this asks GraphQL itself: the probe still answers (HTTP 200) when exhausted."""
+    try:
+        p = subprocess.run(["gh", "api", "graphql", "-i", "-f", "query={rateLimit{remaining limit resetAt cost}}"],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    head, _, body = p.stdout.partition("\n\n")
+    headers = {k.strip().lower(): v.strip() for k, _, v in (ln.partition(":") for ln in head.replace("\r", "").splitlines())}
+    try:
+        if headers.get("x-ratelimit-remaining") == "0":
+            return int(headers["x-ratelimit-reset"])
+        rl = json.loads(body)["data"]["rateLimit"]
+        if rl["remaining"] == 0:
+            return int(dt.datetime.fromisoformat(rl["resetAt"].replace("Z", "+00:00")).timestamp())
+    except (ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def github_reset():
+    """-> (epoch, known). Latest reset among exhausted buckets: the GraphQL probe, plus core and search from
+    `gh api rate_limit` (free). Falls back to now + 15 minutes."""
+    resets = []
+    g = graphql_reset()
+    if g:
+        resets.append(g)
+    try:
+        p = subprocess.run(["gh", "api", "rate_limit"], capture_output=True, text=True, timeout=30)
+        res = json.loads(p.stdout)["resources"] if p.returncode == 0 else {}
+        resets += [int(res[n]["reset"]) for n in ("core", "search") if n in res and res[n].get("remaining") == 0]
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError):
+        pass
+    if resets:
+        return max(resets), True
+    return int(time.time()) + 900, False
+
+
+def rate_limited_line():
+    epoch, known = github_reset()
+    when = dt.datetime.fromtimestamp(epoch).astimezone().strftime("%-I:%M %p")
+    return f"RATE LIMITED: github, resets {when} ({epoch})" + ("" if known else ", reset unknown")
 
 
 def fail(msg):
@@ -87,7 +169,7 @@ def gh_json(args, what):
     p = run(["gh", *args])
     if p.returncode != 0:
         detail = (p.stderr.strip() or p.stdout.strip() or "no output").splitlines()[0]
-        raise RuntimeError(f"{what}: {clean(detail, 120)}")
+        raise GhError(f"{what}: {clean(detail, 120)}", is_rate_limited(p.stderr + "\n" + p.stdout))
     try:
         return json.loads(p.stdout)
     except ValueError:
@@ -163,6 +245,8 @@ def view_pr(url):
     """Raw gh pr view data, or {"error": text}. Never raises, so one bad PR cannot sink a snapshot."""
     try:
         return gh_json(["pr", "view", url, "--json", PR_FIELDS], "gh pr view")
+    except GhError as exc:
+        return {"error": str(exc), "rate_limited": exc.rate_limited}
     except RuntimeError as exc:
         return {"error": str(exc)}
 
@@ -177,6 +261,8 @@ def view_many(urls):
 def pr_inbox(*args):
     p = run(["pr-inbox", *args, "--json"], timeout=240)
     if p.returncode != 0:
+        if is_rate_limited(p.stderr + "\n" + p.stdout):
+            raise RateLimited()
         fail("pr-inbox " + " ".join(args) + " failed: " + clean(p.stderr or p.stdout or "no output", 120))
     try:
         return json.loads(p.stdout)
@@ -231,6 +317,8 @@ def collect_tracked():
 def take_snapshot():
     tracked = collect_tracked()
     raws = view_many(sorted(tracked))
+    if batch_rate_limited(raws.values()):
+        raise RateLimited()
     prs = {}
     for url, groups in tracked.items():
         raw = raws[url]
@@ -408,6 +496,8 @@ def evaluate_condition(cond, prs):
         return "not met", "confirm with: holds confirm <id> <n>"
     raw = prs[value]
     if "error" in raw:
+        if raw.get("rate_limited"):
+            return UNKNOWN, ""
         return "not met", "could not read PR: " + raw["error"]
     merged = raw.get("state") == "MERGED"
     if kind == "merged":
@@ -430,25 +520,36 @@ def holds_check(args):
     urls = sorted({c["spec"].split(":", 1)[1] for h in data["holds"] for c in h["conditions"]
                    if not c["spec"].startswith("manual:") and not (c["spec"].startswith("deployed:") and c["confirmed"])})
     prs = view_many(urls)
+    limited = any(r.get("rate_limited") for r in prs.values() if "error" in r)
     results = []
     for h in data["holds"]:
         conds = []
         for c in h["conditions"]:
             status, detail = evaluate_condition(c, prs)
             conds.append({"spec": c["spec"], "status": status, "detail": detail})
-        results.append({"id": h["id"], "item": h["item"], "why": h["why"],
-                        "ready": all(c["status"] == "met" for c in conds), "conditions": conds})
-    results.sort(key=lambda r: not r["ready"])  # stable: READY first
+        ready = all(c["status"] == "met" for c in conds)
+        # Never READY or definitively HELD while a condition could not be read: unknown unless another one is plainly not met.
+        state = ("READY" if ready else "UNKNOWN" if any(c["status"] == UNKNOWN for c in conds)
+                 and not any(c["status"] == "not met" for c in conds) else "HELD")
+        results.append({"id": h["id"], "item": h["item"], "why": h["why"], "ready": ready, "state": state,
+                        "conditions": conds})
+    results.sort(key=lambda r: {"READY": 0, "HELD": 1, "UNKNOWN": 2}[r["state"]])  # stable: READY first
     if args.json:
         print(json.dumps(results, indent=2))
+        if limited:
+            print(rate_limited_line(), file=sys.stderr)
+            sys.exit(EX_TEMPFAIL)
         return
     if not results:
         print("no holds")
     for r in results:
-        print(f"[{'READY' if r['ready'] else 'HELD'}] {r['id']} | {clean(r['item'], 90)}")
+        print(f"[{r['state']}] {r['id']} | {clean(r['item'], 90)}")
         print(f"  why: {r['why']}")
         for i, c in enumerate(r["conditions"], 1):
-            print(f"  [{i}] {c['spec']} -> {c['status']}: {c['detail']}")
+            print(f"  [{i}] {c['spec']} -> " + (c["status"] if c["status"] == UNKNOWN else f"{c['status']}: {c['detail']}"))
+    if limited:
+        print(rate_limited_line())
+        sys.exit(EX_TEMPFAIL)
 
 
 def holds_confirm(args):
@@ -660,6 +761,7 @@ def build_parser():
     p = sub.add_parser("comment")
     p.add_argument("url")
     p.set_defaults(fn=cmd_comment)
+    sub.add_parser("rate-limit").set_defaults(fn=lambda _a: print(rate_limited_line()))
     sub.add_parser("mark").set_defaults(fn=cmd_mark)
     sub.add_parser("since").set_defaults(fn=cmd_since)
     return ap
@@ -667,7 +769,12 @@ def build_parser():
 
 def main():
     args = build_parser().parse_args()
-    args.fn(args)
+    try:
+        args.fn(args)
+    except RateLimited:
+        # Nothing was written: take_snapshot raises before the baseline rotates.
+        print(rate_limited_line())
+        sys.exit(EX_TEMPFAIL)
 
 
 if __name__ == "__main__":

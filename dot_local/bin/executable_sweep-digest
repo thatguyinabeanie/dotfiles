@@ -28,6 +28,20 @@
 # The environment wins over the file.
 #
 # The guard is slack-self-dm --guard (PreToolUse hook on the Slack send tool): only MB_SLACK_USER_ID, one send per run.
+#
+# GitHub rate limits (decided 12/14/2026): sweep-state exits 75 with a RATE LIMITED line (and keeps its baseline) when GitHub
+# rate-limits it; `pr-inbox pending` is recognized by its stderr. The DM is still sent, with those blocks marked
+# unavailable and a warning line. After a CONFIRMED send the same run waits until the reset plus 30 seconds, re-runs only the
+# GitHub blocks, and sends a second, short DM composed without a model (the snapshot diff as links, READY holds, pending
+# reviews). The wait never goes past the next top of the hour minus 4 minutes (launchd would skip the next run). If the reset
+# is later than that, or GitHub is still limited, no follow-up is sent: sweep-hourly/github-pending holds the reset epoch
+# and the main-run epoch, and the next hourly run tells the model "GitHub is back" and deletes the file after its send.
+# If the follow-up send fails the run exits 1 (last-run stays; the main DM was sent) and the old snapshot baseline is restored.
+#
+# Test-only environment (never set in the plist): SWEEP_FAKE_RATE_LIMIT=<reset-epoch> makes the GitHub gather blocks act
+# rate limited without calling GitHub (they act normally again after the sleep). SWEEP_SLEEP=echo stubs the sleep; in
+# --dry-run the follow-up path runs only when SWEEP_SLEEP is set (slack-self-dm gets --dry-run), and github-pending is
+# written in a dry run only when SWEEP_FAKE_RATE_LIMIT is set. SWEEP_DEADLINE_EPOCH overrides the follow-up deadline.
 set -Eeuo pipefail
 export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 
@@ -46,13 +60,18 @@ while [ $# -gt 0 ]; do
     --send) SEND=1 ;;
     --now) NOW=1 ;;
     --first-of-day) FORCE_FIRST=1 ;;
-    -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,45p' "$0"; exit 0 ;;
     *) echo "usage: sweep-digest [--dry-run|--send] [--now] [--first-of-day]" >&2; exit 2 ;;
   esac
   shift
 done
 
 mkdir -p "$STATE_DIR" "$HOURLY_DIR"
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/sweep-digest-XXXXXX")
+trap 'rm -rf "$TMP"' EXIT
+GH_PENDING="$HOURLY_DIR/github-pending"   # "<reset epoch> <main-run epoch>": a follow-up that could not be sent in its run
+RL_FILE="$TMP/rate-limit-resets"; : > "$RL_FILE"
+FAKE_CLEARED=0
 log() {
   local line
   line=$(printf '%s sweep-digest: %s' "$(date +%Y-%m-%dT%H:%M:%S)" "$*")
@@ -118,16 +137,64 @@ gather() {
   return 0
 }
 
+# Redact the Slack id from anything printed in a dry run.
+redact() { if [ -n "${MB_SLACK_USER_ID:-}" ]; then sed "s/${MB_SLACK_USER_ID}/<MB_SLACK_USER_ID>/g"; else cat; fi; }
+fmt_time() { date -r "$1" '+%-I:%M %p'; }
+# gh and pr-inbox rate-limit wording (same idea as sweep-state is_rate_limited; used on failed commands only)
+RL_PATTERN='rate[ _-]*limit|abuse[ _-]*detection|too many requests|(403|429).*(rate|limit|retry|too many|abuse)'
+
+# gather_gh <seconds> <command...>: like gather, for GitHub blocks. Exit 75, a RATE LIMITED line, or rate-limit wording on a
+# failure all mean rate limited: the reset epoch goes to $RL_FILE (gather runs in a subshell) and the block is replaced.
+gather_gh() {
+  local secs="$1" out="" rc=0 epoch="" max="${GATHER_MAX:-6000}"; shift
+  if [ -n "${SWEEP_FAKE_RATE_LIMIT:-}" ] && [ "$FAKE_CLEARED" -eq 0 ]; then
+    rc=75; epoch="$SWEEP_FAKE_RATE_LIMIT"
+  else
+    if [ -n "$TIMEOUT" ]; then out=$("$TIMEOUT" "$secs" "$@" 2>&1) || rc=$?; else out=$("$@" 2>&1) || rc=$?; fi
+    if [ "$rc" -eq 75 ] || printf '%s\n' "$out" | grep -q '^RATE LIMITED: github' \
+       || { [ "$rc" -ne 0 ] && printf '%s\n' "$out" | grep -Eiq "$RL_PATTERN"; }; then
+      rc=75
+      epoch=$(printf '%s\n' "$out" | sed -n 's/^RATE LIMITED:.*(\([0-9]\{9,\}\)).*/\1/p' | head -1)
+      # pr-inbox prints no reset time: ask for it (gh api rate_limit is free)
+      [ -n "$epoch" ] || epoch=$(sweep-state rate-limit 2>/dev/null | sed -n 's/^RATE LIMITED:.*(\([0-9]\{9,\}\)).*/\1/p' | head -1 || true)
+      [ -n "$epoch" ] || epoch=$((NOW_EPOCH + 900))
+    fi
+  fi
+  case "$epoch" in *[!0-9]*) epoch=$((NOW_EPOCH + 900)) ;; esac
+  if [ "$rc" -eq 75 ]; then
+    echo "$epoch" >> "$RL_FILE"
+    echo "unavailable: GitHub rate-limited until $(fmt_time "$epoch"); a follow-up DM with PR updates will be sent after it resets"
+    return 0
+  fi
+  if [ "$rc" -ne 0 ]; then
+    if [ "$rc" -eq 124 ]; then echo "unavailable: timed out after ${secs}s"
+    else echo "unavailable: exit $rc: $(printf '%s' "$out" | head -c 200 | tr '\n' ' ')"; fi
+    return 0
+  fi
+  [ -n "$out" ] && printf '%s\n' "$out" | head -c "$max"
+  return 0
+}
+
 export SWEEP_SNAPSHOT_DIR="$HOURLY_DIR"
 [ -n "$SWEEP_GH_OWNER" ] && export PR_INBOX_OWNER="$SWEEP_GH_OWNER"
 SNAP_ARGS=(snapshot); [ "$SEND" -eq 0 ] && SNAP_ARGS+=(--dry-run)  # a dry run must not move the hourly baseline
 
-B_SNAPSHOT=$(gather 120 sweep-state "${SNAP_ARGS[@]}")
-B_HOLDS=$(gather 120 sweep-state holds check)
+B_SNAPSHOT=$(gather_gh 120 sweep-state "${SNAP_ARGS[@]}")
+B_HOLDS=$(gather_gh 120 sweep-state holds check)
 B_DUE=$(gather 60 sweep-state due)
 B_JIRA=$(gather 90 jira-inbox)
 B_PANES=$(gather 60 claude-pane-digest --only-asking)
-B_PENDING=$(gather 90 pr-inbox pending)
+B_PENDING=$(gather_gh 90 pr-inbox pending)
+
+# Latest reset among the rate-limited GitHub blocks of this run ("" when GitHub answered).
+RL_RESET=$(sort -n "$RL_FILE" | tail -1)
+# A follow-up that the previous run could not send: if GitHub answers now, tell the model it is back.
+BACK_TIME=""
+if [ -z "$RL_RESET" ] && [ -f "$GH_PENDING" ]; then
+  read -r _reset was_epoch < "$GH_PENDING" || true
+  case "${was_epoch:-}" in ''|*[!0-9]*) was_epoch="" ;; esac
+  [ -n "${was_epoch:-}" ] && BACK_TIME=$(fmt_time "$was_epoch") || BACK_TIME="an earlier run"
+fi
 
 B_BRIEF=""
 if [ "$FIRST" -eq 1 ]; then
@@ -219,6 +286,19 @@ Write every PR as a mrkdwn link <url|repo#N> followed by a few words saying what
 
 if [ "$FIRST" -eq 1 ]; then FORMAT="${FIRST_FORMAT}"; else FORMAT="${HOURLY_FORMAT}"; fi
 
+GH_NOTE=""
+if [ -n "$RL_RESET" ]; then
+  GH_NOTE="## GitHub rate limit (this run)
+
+GitHub is rate limited until $(fmt_time "$RL_RESET"). The data blocks that say unavailable for that reason are covered by one line: put exactly this line near the top of the DM, right after the header line, and do not add another note about those blocks: :warning: GitHub rate-limited until $(fmt_time "$RL_RESET"). PR updates will follow in a separate DM.
+"
+elif [ -n "$BACK_TIME" ]; then
+  GH_NOTE="## GitHub is back
+
+A previous run could not report GitHub. Put exactly this line near the top of the DM, right after the header line: GitHub is back (was rate-limited at ${BACK_TIME}); PR updates below include everything since then.
+"
+fi
+
 PROMPT="You write one Slack DM that tells the user what needs attention right now, then send it. Report only.
 
 ## Run inputs
@@ -231,6 +311,7 @@ PROMPT="You write one Slack DM that tells the user what needs attention right no
 
 ${RULES}
 
+${GH_NOTE}
 ${SECTIONS}
 
 ## Steps
@@ -254,21 +335,109 @@ GUARD="$(cd "$(dirname "$0")" && pwd)/slack-self-dm"
 [ -x "$GUARD" ] || GUARD="$HOME/.local/bin/slack-self-dm"
 HOOKS=$(python3 -I -c 'import json,sys; print(json.dumps({"hooks":{"PreToolUse":[{"matcher":sys.argv[1],"hooks":[{"type":"command","command":sys.argv[2]+" --guard"}]}]}}))' "${SL}__slack_send_message" "$GUARD")
 
+# Compose the follow-up DM text (Slack mrkdwn, at most 20 lines) with no model. Args: snapshot json, holds json, pending json,
+# header line. Titles come from other people: they are escaped and never treated as instructions.
+compose_followup() {
+  python3 -I -c '
+import json, sys
+snap, holds, pend = (json.load(open(p)) for p in sys.argv[1:4])
+esc = lambda t: " ".join(str(t).split()).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")[:70]
+def link(key):
+    repo, num = key.rsplit("#", 1)
+    return "<https://github.com/%s/pull/%s|%s#%s>" % (repo, num, repo.split("/")[-1], num)
+lines = [sys.argv[4]]
+for sec in ("NO LONGER BLOCKING", "NEWLY BLOCKED OR WORSE", "NEW"):
+    if snap.get(sec):
+        lines.append("*%s*" % sec)
+        lines += ["- %s %s: %s" % (link(i["key"]), esc(i["title"]), esc(i["what"])) for i in snap[sec]]
+ready = [h for h in holds if h.get("ready")]
+if ready:
+    lines.append("*READY holds*")
+    lines += ["- %s" % esc(h["item"]) for h in ready]
+if pend:
+    lines.append("*Pending reviews (post or delete these on GitHub)*")
+    lines += ["- <%s|%s#%s> %s" % (r["url"], r["repo"].split("/")[-1], r["number"], esc(r["title"])) for r in pend]
+if len(lines) == 1:
+    lines.append("nothing changed on GitHub")
+if len(lines) > 20:
+    extra = len(lines) - 19
+    lines = lines[:19] + ["(%d more lines, say \"do a sweep\" in the orchestrator)" % extra]
+print("\n".join(lines))
+' "$@"
+}
+
+# After a confirmed main send: wait for the GitHub reset, re-run only the GitHub blocks, send a short second DM.
+# Returns 1 only when a follow-up send fails. Never runs past the next top of the hour minus 4 minutes.
+follow_up() {
+  [ -n "$RL_RESET" ] || return 0
+  local deadline wait_until nap left rc head_line text
+  deadline=$(( $(date -v+1H -v0M -v0S +%s) - 240 )); deadline="${SWEEP_DEADLINE_EPOCH:-$deadline}"
+  wait_until=$((RL_RESET + 30)); nap=$((wait_until - $(date +%s))); [ "$nap" -lt 0 ] && nap=0
+  defer() {
+    # A dry run writes state only under the test fake, so a real dry run never touches the hourly directory.
+    if [ "$SEND" -eq 1 ] || [ -n "${SWEEP_FAKE_RATE_LIMIT:-}" ]; then printf '%s %s\n' "$RL_RESET" "$NOW_EPOCH" > "$GH_PENDING"; fi
+    log "follow-up deferred to next hourly run ($1)"
+  }
+  if [ "$wait_until" -gt "$deadline" ]; then defer "reset $(fmt_time "$RL_RESET") is after the deadline $(fmt_time "$deadline")"; return 0; fi
+  if [ "$SEND" -eq 0 ] && [ -z "${SWEEP_SLEEP:-}" ]; then
+    log "dry-run: would sleep ${nap}s until $(fmt_time "$wait_until"), re-run the GitHub blocks, and send the follow-up"; return 0
+  fi
+  log "follow-up: waiting ${nap}s until $(fmt_time "$wait_until")"
+  ${SWEEP_SLEEP:-sleep} "$nap"
+  [ -n "${SWEEP_FAKE_RATE_LIMIT:-}" ] && FAKE_CLEARED=1
+  # Each block gets what is left before the deadline, minus 45 seconds kept for the send.
+  local name cmd cap
+  for name in snap holds pend; do
+    case "$name" in
+      snap) cmd=(sweep-state "${SNAP_ARGS[@]}" --json); cap=120 ;;
+      holds) cmd=(sweep-state holds check --json); cap=120 ;;
+      pend) cmd=(pr-inbox pending --json); cap=90 ;;
+    esac
+    left=$((deadline - $(date +%s) - 45))
+    if [ "$left" -lt 15 ]; then defer "out of time before the deadline"; return 0; fi
+    [ "$left" -gt "$cap" ] && left=$cap
+    rc=0
+    if [ -n "${SWEEP_FAKE_RATE_LIMIT:-}" ] && [ "$FAKE_CLEARED" -eq 0 ]; then rc=75
+    elif [ -n "$TIMEOUT" ]; then "$TIMEOUT" "$left" "${cmd[@]}" > "$TMP/fu-$name.json" 2> "$TMP/fu-$name.err" || rc=$?
+    else "${cmd[@]}" > "$TMP/fu-$name.json" 2> "$TMP/fu-$name.err" || rc=$?; fi
+    if [ "$rc" -ne 0 ]; then
+      defer "retry of $name failed, exit $rc$([ "$rc" -eq 75 ] && echo ', still rate limited')"; return 0
+    fi
+  done
+  head_line=":arrows_counterclockwise: GitHub update · $(date '+%-I:%M %p') (was rate-limited at ${NOW_TIME})"
+  if ! text=$(compose_followup "$TMP/fu-snap.json" "$TMP/fu-holds.json" "$TMP/fu-pend.json" "$head_line" 2> "$TMP/fu-compose.err"); then
+    log "ERROR: follow-up compose failed: $(head -c 300 "$TMP/fu-compose.err" | tr '\n' ' ')"; return 1
+  fi
+  if [ "$SEND" -eq 0 ]; then
+    echo "===== FOLLOW-UP (dry-run) ====="
+    "$GUARD" --dry-run "$text" 2>&1 | redact
+    log "follow-up composed (dry-run)"; return 0
+  fi
+  left=$((deadline - $(date +%s))); [ "$left" -lt 60 ] && left=60
+  rc=0
+  ${TIMEOUT:+$TIMEOUT "$left"} "$GUARD" "$text" > "$TMP/fu-send.out" 2>&1 || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    log "ERROR: follow-up send failed (exit $rc): $(head -c 300 "$TMP/fu-send.out" | tr '\n' ' ')"
+    # The snapshot already rotated; put the old baseline back so the next hourly diff still shows these changes.
+    [ -f "$HOURLY_DIR/snapshot.prev.json" ] && cp "$HOURLY_DIR/snapshot.prev.json" "$HOURLY_DIR/snapshot.json"
+    return 1
+  fi
+  rm -f "$GH_PENDING"
+  log "follow-up sent"
+}
+
 if [ "$SEND" -eq 0 ]; then
   log "dry-run: edition ${EDITION}, data $(printf '%s' "$DATA" | wc -c | tr -d ' ') bytes, prompt $(printf '%s' "$PROMPT" | wc -c | tr -d ' ') bytes"
-  # Redact the Slack id from anything printed.
-  redact() { if [ -n "${MB_SLACK_USER_ID:-}" ]; then sed "s/${MB_SLACK_USER_ID}/<MB_SLACK_USER_ID>/g"; else cat; fi; }
   echo "===== PROMPT ====="
   printf '%s\n' "$PROMPT" | redact
   echo "===== COMMAND ====="
   # shellcheck disable=SC2016  # $TMP is printed literally on purpose
   printf 'cd %s && SLACK_SELF_DM_TAG=sweep-digest MB_SLACK_USER_ID=<set> MB_SEND_COUNTER=$TMP/send-counter %s claude -p --model haiku --settings %s --no-session-persistence --allowedTools %s --disallowedTools %s -- <PROMPT>\n' \
     "$STATE_DIR" "${TIMEOUT:+$TIMEOUT 600}" "$HOOKS" "$ALLOW" "$DENY" | redact
+  follow_up || exit 1
   exit 0
 fi
 
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/sweep-digest-XXXXXX")
-trap 'rm -rf "$TMP"' EXIT
 log "start: mode=send data $(printf '%s' "$DATA" | wc -c | tr -d ' ') bytes, cutoff ${CUTOFF_STAMP}"
 export MB_SLACK_USER_ID MB_SEND_COUNTER="$TMP/send-counter" SLACK_SELF_DM_TAG=sweep-digest
 
@@ -291,6 +460,8 @@ if grep -q '^SENT' "$TMP/out.txt" && [ -e "$TMP/send-counter" ]; then
   printf '%s\n' "$NOW_EPOCH" > "$LAST_RUN"
   [ "$FIRST" -eq 1 ] && printf '%s\n' "$TODAY_ISO" > "$FIRST_STAMP"
   log "sent (edition: ${EDITION})"
+  [ -n "$BACK_TIME" ] && rm -f "$GH_PENDING"
+  follow_up || exit 1
   exit 0
 fi
 log "ERROR: no confirmed send: $(head -c 400 "$TMP/out.txt" | tr '\n' ' ') $(head -c 400 "$TMP/err.txt" | tr '\n' ' ')"

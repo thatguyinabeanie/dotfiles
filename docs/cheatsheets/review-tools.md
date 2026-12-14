@@ -34,7 +34,15 @@ Needs `MB_SLACK_USER_ID` in `~/.config/morning-brief/env`. A guard hook blocks a
 | `morning-brief --data-only` | Print the brief's local data blocks (sprint, availability, PR lists, yesterday); no model call |
 
 launchd runs `sweep-digest --send` on weekdays at 08:00 through 17:00 (hourly). The first successful run of the day is the
-start-of-day edition. Pause it with `~/.local/state/assistant/claude-paused`, `autonomy-off`, or `vacation`.
+start-of-day edition.
+
+If GitHub rate-limits a run (decided December 14, 2026),
+the DM still goes out with a warning line and the GitHub parts marked
+unavailable. After the send, the run waits for the reset plus 30 seconds (never past the next :00 minus 4 minutes), re-checks
+GitHub, and sends a second short DM with the PR updates. If the reset is too late or GitHub is still limited, the next hourly
+DM says "GitHub is back" (state file: `~/.local/state/assistant/sweep-hourly/github-pending`).
+
+Pause it with `~/.local/state/assistant/claude-paused`, `autonomy-off`, or `vacation`.
 
 ## tech-radar (work Mac)
 
