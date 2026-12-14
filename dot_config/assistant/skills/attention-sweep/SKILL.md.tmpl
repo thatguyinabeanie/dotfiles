@@ -91,7 +91,11 @@ Do this only for items I am about to discuss, not for every item. Search transcr
 
 1. Show one short grouped list: needs you now (P0 and P1 first), probably low priority, waiting on others, done. Put the owning session next to each item. Name parked items in one line.
    - Include the work brain items from step 1 (d2) in the same groups, tagged with their source (for example `Todo.md > Waiting on you`) and as-of date. Drop a brain item when a Jira ticket or PR already in the list covers it (match by ticket key, PR number, or clear title overlap) and show the brain source next to that existing row instead. Apply the same `Priorities.md` tiers to brain items. Brain notes can be stale, so re-check an item's live state (ticket, PR, pane) before presenting it as open.
-2. Then take one item at a time: show the item and its context, give lettered options with a recommendation, ask one question, and wait.
+2. That list is one message and asks nothing. Then ask the questions with the AskUserQuestion tool (the question prompt), never as prose asking for several answers at once:
+   - One question per prompt by default. Put the item's plain description and needed context in the question text, since I may see only the dialog. Recommended option first, labeled "(Recommended)".
+   - Batch several questions into one prompt (up to 4) only when they are logically grouped, for example two decisions about the same PR or stack. Unrelated items each get their own prompt, back to back.
+   - Items that need me to act elsewhere (submit a pending review on GitHub) are listed, not asked.
+   - Why: on 12/14/2026 the user said they like one message listing everything, but do not want to answer everything at once.
 3. Relay my answer to the owning session by pane id:
    - `tmux send-keys -t <pane> -l "<message>"`
    - a short sleep
