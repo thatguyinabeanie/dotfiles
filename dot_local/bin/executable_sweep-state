@@ -1,0 +1,669 @@
+#!/usr/bin/env python3
+"""sweep-state: no-AI state helper for the attention sweep. Reads GitHub through gh and never writes to it.
+
+Usage:
+  sweep-state snapshot [--json] [--dry-run]    snapshot tracked PRs, then print what changed since the last snapshot
+  sweep-state holds add --item <pr-url-or-text> --why "<text>" --until <cond> [--until <cond> ...]
+  sweep-state holds list                       every hold with its conditions (no GitHub calls)
+  sweep-state holds check [--json]             evaluate conditions: READY holds first, then HELD
+  sweep-state holds confirm <id> <n>           mark condition n (1-based) of a hold as met; only deployed: and manual: need this
+  sweep-state holds done <id>                  remove a hold
+  sweep-state due [--days N] [--json]          unchecked Todo items with a deadline that is overdue or within N days (default 5)
+  sweep-state comment <github-comment-url>     check a comment before treating it as needing a reply (ends with a VERDICT line)
+  sweep-state mark | since                     record the time of this sweep | print it (the Slack cutoff)
+
+Conditions for holds: merged:<pr-url>, approved:<pr-url>, deployed:<pr-url>, manual:<free text>.
+  deployed cannot be read from GitHub: once the PR is merged the check prints the merge sha to look for,
+  and the condition only becomes met through `holds confirm`. manual is met only through `holds confirm`.
+
+Tracked PRs for `snapshot`: everything from `pr-inbox mine`, `to-review` and `pending`, every PR URL named in
+holds.json, and the PR URLs in the optional `watch` file (one URL per line, # comments allowed).
+`due` reads Todo.md in WORK_BRAIN_DIR (from ~/.config/assistant/brains.conf) and never writes to it.
+
+State: ${XDG_STATE_HOME:-~/.local/state}/assistant/sweep/  (snapshot.json, snapshot.prev.json, holds.json, watch, last-sweep)
+Settings (environment): PR_INBOX_OWNER is passed through to pr-inbox; BRAINS_CONF overrides the brains.conf path.
+Exit: non-zero with a one-line message on stderr when gh, pr-inbox or a needed file fails.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+STATE_DIR = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "assistant" / "sweep"
+SNAPSHOT = STATE_DIR / "snapshot.json"
+SNAPSHOT_PREV = STATE_DIR / "snapshot.prev.json"
+HOLDS = STATE_DIR / "holds.json"
+WATCH = STATE_DIR / "watch"
+LAST_SWEEP = STATE_DIR / "last-sweep"
+
+PR_FIELDS = ("state,isDraft,reviewDecision,mergeable,mergedAt,mergeCommit,headRefOid,"
+             "latestReviews,statusCheckRollup,title,url")
+PR_URL = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/pull/([0-9]+)")
+CONDITION = re.compile(r"^(merged|approved|deployed|manual):(.+)$")
+COMMENT_URL = re.compile(
+    r"^https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(pull|issues)/([0-9]+)"
+    r"#(issuecomment-|discussion_r|pullrequestreview-)([0-9]+)$")
+POOL = 6
+CI_FAIL = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED", "ERROR"}
+
+
+def fail(msg):
+    print(f"sweep-state: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+# ---------- small helpers ----------
+
+def clean(text, width):
+    text = " ".join(str(text).split())
+    return text if len(text) <= width else text[: width - 3] + "..."
+
+
+def now_iso():
+    return dt.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def run(cmd, timeout=90):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        fail(f"{cmd[0]} not found on PATH")
+    except subprocess.TimeoutExpired:
+        fail(f"{cmd[0]} timed out")
+
+
+def gh_json(args, what):
+    p = run(["gh", *args])
+    if p.returncode != 0:
+        detail = (p.stderr.strip() or p.stdout.strip() or "no output").splitlines()[0]
+        raise RuntimeError(f"{what}: {clean(detail, 120)}")
+    try:
+        return json.loads(p.stdout)
+    except ValueError:
+        raise RuntimeError(f"{what}: gh returned non-JSON")
+
+
+def read_json(path, default):
+    try:
+        return json.loads(path.read_text())
+    except FileNotFoundError:
+        return default
+    except ValueError:
+        fail(f"{path} is not valid JSON")
+
+
+def write_json(path, data):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+    os.replace(tmp, path)
+
+
+def pr_key(url):
+    m = PR_URL.search(url)
+    return f"{m.group(1)}/{m.group(2)}#{m.group(3)}" if m else None
+
+
+def key_to_url(key):
+    repo, num = key.rsplit("#", 1)
+    return f"https://github.com/{repo}/pull/{num}"
+
+
+# ---------- PR fetch and reduction ----------
+
+def derive_ci(rollup):
+    """pass / fail / pending / none from a statusCheckRollup list (check runs and legacy statuses)."""
+    if not rollup:
+        return "none"
+    pending = False
+    for c in rollup:
+        if c.get("__typename") == "StatusContext":
+            state = (c.get("state") or "").upper()
+            if state in CI_FAIL:
+                return "fail"
+            pending = pending or state in ("PENDING", "EXPECTED")
+        else:
+            if (c.get("status") or "").upper() != "COMPLETED":
+                pending = True
+            elif (c.get("conclusion") or "").upper() in CI_FAIL:
+                return "fail"
+    return "pending" if pending else "pass"
+
+
+def reduce_pr(url, raw, groups):
+    reviews = raw.get("latestReviews") or []
+    login = lambda r: (r.get("author") or {}).get("login", "?")  # noqa: E731
+    return {
+        "key": pr_key(url), "url": url, "title": raw.get("title", ""),
+        "state": raw.get("state", ""), "draft": bool(raw.get("isDraft")),
+        "review_decision": raw.get("reviewDecision") or "",
+        "approvers": sorted(login(r) for r in reviews if r.get("state") == "APPROVED"),
+        "changes_requested_by": sorted(login(r) for r in reviews if r.get("state") == "CHANGES_REQUESTED"),
+        "mergeable": raw.get("mergeable") or "",
+        "ci": derive_ci(raw.get("statusCheckRollup")),
+        "head": (raw.get("headRefOid") or "")[:7],
+        "merged_at": raw.get("mergedAt") or "",
+        "merge_sha": ((raw.get("mergeCommit") or {}).get("oid") or "")[:7],
+        "groups": sorted(groups),
+    }
+
+
+def view_pr(url):
+    """Raw gh pr view data, or {"error": text}. Never raises, so one bad PR cannot sink a snapshot."""
+    try:
+        return gh_json(["pr", "view", url, "--json", PR_FIELDS], "gh pr view")
+    except RuntimeError as exc:
+        return {"error": str(exc)}
+
+
+def view_many(urls):
+    with ThreadPoolExecutor(max_workers=POOL) as pool:
+        return dict(zip(urls, pool.map(view_pr, urls)))
+
+
+# ---------- snapshot ----------
+
+def pr_inbox(*args):
+    p = run(["pr-inbox", *args, "--json"], timeout=240)
+    if p.returncode != 0:
+        fail("pr-inbox " + " ".join(args) + " failed: " + clean(p.stderr or p.stdout or "no output", 120))
+    try:
+        return json.loads(p.stdout)
+    except ValueError:
+        fail("pr-inbox " + " ".join(args) + " returned non-JSON")
+
+
+def watch_urls():
+    try:
+        lines = WATCH.read_text().splitlines()
+    except FileNotFoundError:
+        return []
+    out = []
+    for line in lines:
+        line = line.split("#", 1)[0].strip()
+        if PR_URL.fullmatch(line):
+            out.append(line)
+    return out
+
+
+def hold_urls(holds):
+    found = []
+    for h in holds.get("holds", []):
+        found += PR_URL.findall(h["item"])
+        for c in h["conditions"]:
+            found += PR_URL.findall(c["spec"])
+    return [f"https://github.com/{o}/{r}/pull/{n}" for o, r, n in found]
+
+
+def collect_tracked():
+    """{url: set of group names}."""
+    tracked = {}
+
+    def add(url, group):
+        if pr_key(url):
+            tracked.setdefault(url.rstrip("/"), set()).add(group)
+
+    for group, items in pr_inbox("mine").items():
+        for it in items:
+            add(it["url"], f"mine/{group}")
+    for it in pr_inbox("to-review"):
+        add(it["url"], "to-review")
+    for it in pr_inbox("pending", "--no-prune"):
+        add(it["url"], "pending")
+    for url in hold_urls(read_json(HOLDS, {})):
+        add(url, "hold")
+    for url in watch_urls():
+        add(url, "watch")
+    return tracked
+
+
+def take_snapshot():
+    tracked = collect_tracked()
+    raws = view_many(sorted(tracked))
+    prs = {}
+    for url, groups in tracked.items():
+        raw = raws[url]
+        if "error" in raw:
+            prs[pr_key(url)] = {"key": pr_key(url), "url": url, "title": "", "error": raw["error"],
+                                "groups": sorted(groups)}
+        else:
+            prs[pr_key(url)] = reduce_pr(url, raw, groups)
+    return {"taken_at": now_iso(), "prs": prs}
+
+
+def diff_snapshots(prev, cur, final_states=None):
+    """Compare two snapshots. Pure: no gh, no file access.
+
+    final_states optionally maps a GONE key to "merged" / "closed" for the GONE line.
+    Returns {"NO LONGER BLOCKING": [...], "NEWLY BLOCKED OR WORSE": [...], "NEW": [...], "GONE": [...],
+    "unchanged": n}, each list holding (key, title, what changed) tuples.
+    """
+    final_states = final_states or {}
+    out = {"NO LONGER BLOCKING": [], "NEWLY BLOCKED OR WORSE": [], "NEW": [], "GONE": [], "unchanged": 0}
+    prev_prs, cur_prs = prev.get("prs", {}), cur.get("prs", {})
+    for key in sorted(cur_prs):
+        c = cur_prs[key]
+        if key not in prev_prs:
+            out["NEW"].append((key, c.get("title", ""), "new, in " + (", ".join(c.get("groups", [])) or "no group")))
+            continue
+        p = prev_prs[key]
+        if "error" in c or "error" in p:
+            out["unchanged"] += 1
+            continue
+        better, worse = [], []
+        is_open = c["state"] == "OPEN"
+        gained = sorted(set(c["approvers"]) - set(p["approvers"]))
+        lost = sorted(set(p["approvers"]) - set(c["approvers"]))
+        if p["state"] != "MERGED" and c["state"] == "MERGED":
+            better.append("merged")
+        elif is_open:
+            if gained:
+                better.append("approval gained (" + ", ".join(gained) + ")")
+            elif c["review_decision"] == "APPROVED" and p["review_decision"] != "APPROVED":
+                better.append("review decision is now APPROVED")
+            if p["ci"] in ("fail", "pending") and c["ci"] == "pass":
+                better.append(f"CI {p['ci']} -> pass")
+            if p["mergeable"] == "CONFLICTING" and c["mergeable"] != "CONFLICTING":
+                better.append("conflict cleared")
+            if lost:
+                why = "approval dismissed, head changed" if c["head"] != p["head"] else "approval lost"
+                worse.append(f"{why} ({', '.join(lost)})")
+            if p["ci"] == "pass" and c["ci"] == "fail":
+                worse.append("CI pass -> fail")
+            if p["mergeable"] != "CONFLICTING" and c["mergeable"] == "CONFLICTING":
+                worse.append("now has merge conflicts")
+            new_changes = sorted(set(c["changes_requested_by"]) - set(p["changes_requested_by"]))
+            if new_changes:
+                worse.append("changes requested (" + ", ".join(new_changes) + ")")
+            elif c["review_decision"] == "CHANGES_REQUESTED" and p["review_decision"] != "CHANGES_REQUESTED":
+                worse.append("review decision is now CHANGES_REQUESTED")
+        if better:
+            out["NO LONGER BLOCKING"].append((key, c["title"], "; ".join(better)))
+        if worse:
+            out["NEWLY BLOCKED OR WORSE"].append((key, c["title"], "; ".join(worse)))
+        if not better and not worse:
+            out["unchanged"] += 1
+    for key in sorted(set(prev_prs) - set(cur_prs)):
+        p = prev_prs[key]
+        out["GONE"].append((key, p.get("title", ""), final_states.get(key, "no longer tracked, state unknown")))
+    return out
+
+
+def gone_states(keys):
+    def one(key):
+        try:
+            data = gh_json(["pr", "view", key_to_url(key), "--json", "state,mergedAt"], "gh pr view")
+        except RuntimeError:
+            return None
+        return "merged" if data.get("state") == "MERGED" else data.get("state", "").lower() or None
+    with ThreadPoolExecutor(max_workers=POOL) as pool:
+        return {k: s for k, s in zip(keys, pool.map(one, keys)) if s}
+
+
+def render_diff(diff, cur, prev):
+    lines = []
+    for heading in ("NO LONGER BLOCKING", "NEWLY BLOCKED OR WORSE", "NEW", "GONE"):
+        if diff[heading]:
+            lines.append(heading)
+            lines += [f"{k} | {clean(t, 60)} | {what}" for k, t, what in diff[heading]]
+    lines.append(f"UNCHANGED: {diff['unchanged']}")
+    errors = [k for k, v in cur["prs"].items() if "error" in v]
+    if errors:
+        lines.append("FETCH ERRORS: " + ", ".join(errors))
+    prev_at = prev.get("taken_at") if prev else None
+    lines.append(f"as of {cur['taken_at']}; previous {prev_at}" if prev_at else f"as of {cur['taken_at']}; no previous snapshot")
+    return "\n".join(lines)
+
+
+def cmd_snapshot(args):
+    prev = read_json(SNAPSHOT, None)
+    cur = take_snapshot()
+    if prev is None:
+        diff = {"NO LONGER BLOCKING": [], "NEWLY BLOCKED OR WORSE": [], "NEW": [], "GONE": [], "unchanged": 0}
+    else:
+        diff = diff_snapshots(prev, cur)
+        if diff["GONE"]:
+            states = gone_states([k for k, _, _ in diff["GONE"]])
+            diff = diff_snapshots(prev, cur, states)
+    if not args.dry_run:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        if SNAPSHOT.exists():
+            os.replace(SNAPSHOT, SNAPSHOT_PREV)
+        write_json(SNAPSHOT, cur)
+    if args.json:
+        payload = {k: [{"key": a, "title": b, "what": c} for a, b, c in v] if isinstance(v, list) else v
+                   for k, v in diff.items()}
+        payload.update(taken_at=cur["taken_at"], previous_taken_at=(prev or {}).get("taken_at"),
+                       tracked=len(cur["prs"]), dry_run=args.dry_run)
+        print(json.dumps(payload, indent=2))
+    elif prev is None:
+        print(f"tracked: {len(cur['prs'])} (first snapshot, nothing to compare)")
+        print(f"as of {cur['taken_at']}; no previous snapshot")
+    else:
+        print(render_diff(diff, cur, prev))
+
+
+# ---------- holds ----------
+
+def load_holds():
+    return read_json(HOLDS, {"next_id": 1, "holds": []})
+
+
+def find_hold(data, hid):
+    for h in data["holds"]:
+        if h["id"] == hid:
+            return h
+    fail(f"no hold {hid}")
+
+
+def parse_condition(spec):
+    m = CONDITION.match(spec.strip())
+    if not m:
+        fail(f"bad condition {spec!r}: use merged:<pr-url>, approved:<pr-url>, deployed:<pr-url> or manual:<text>")
+    kind, value = m.group(1), m.group(2).strip()
+    if kind != "manual" and not PR_URL.fullmatch(value):
+        fail(f"bad condition {spec!r}: {kind}: needs a GitHub pull request URL")
+    return {"spec": f"{kind}:{value}", "confirmed": False}
+
+
+def holds_add(args):
+    data = load_holds()
+    hid = f"h{data['next_id']}"
+    data["next_id"] += 1
+    data["holds"].append({"id": hid, "item": args.item, "why": args.why,
+                          "created": dt.date.today().strftime("%m/%d/%Y"),
+                          "conditions": [parse_condition(s) for s in args.until]})
+    write_json(HOLDS, data)
+    print(f"added {hid}")
+
+
+def holds_list(_args):
+    data = load_holds()
+    if not data["holds"]:
+        print("no holds")
+    for h in data["holds"]:
+        print(f"{h['id']} | {clean(h['item'], 90)} | created {h['created']}")
+        print(f"  why: {h['why']}")
+        for i, c in enumerate(h["conditions"], 1):
+            print(f"  [{i}] {c['spec']}{' (confirmed)' if c['confirmed'] else ''}")
+
+
+def evaluate_condition(cond, prs):
+    """-> (status, detail) with status met / not met / needs check."""
+    kind, value = cond["spec"].split(":", 1)
+    if kind in ("deployed", "manual") and cond["confirmed"]:
+        return "met", "confirmed by you"
+    if kind == "manual":
+        return "not met", "confirm with: holds confirm <id> <n>"
+    raw = prs[value]
+    if "error" in raw:
+        return "not met", "could not read PR: " + raw["error"]
+    merged = raw.get("state") == "MERGED"
+    if kind == "merged":
+        return ("met", "merged") if merged else ("not met", "PR is " + raw.get("state", "?").lower())
+    if kind == "approved":
+        decision = raw.get("reviewDecision") or ""
+        approvers = [r for r in raw.get("latestReviews") or [] if r.get("state") == "APPROVED"]
+        if decision == "APPROVED" or (not decision and approvers):
+            return "met", "approved"
+        return "not met", "review decision: " + (decision.lower() or "none")
+    if merged:  # deployed: GitHub cannot say, so point at the merge commit
+        sha = ((raw.get("mergeCommit") or {}).get("oid") or "")[:7]
+        return "needs check", f"NEEDS DEPLOY CHECK: look for {sha} in the deploy channel"
+    return "not met", "not merged yet"
+
+
+def holds_check(args):
+    data = load_holds()
+    # Manual and hand-confirmed deployed conditions need no GitHub lookup.
+    urls = sorted({c["spec"].split(":", 1)[1] for h in data["holds"] for c in h["conditions"]
+                   if not c["spec"].startswith("manual:") and not (c["spec"].startswith("deployed:") and c["confirmed"])})
+    prs = view_many(urls)
+    results = []
+    for h in data["holds"]:
+        conds = []
+        for c in h["conditions"]:
+            status, detail = evaluate_condition(c, prs)
+            conds.append({"spec": c["spec"], "status": status, "detail": detail})
+        results.append({"id": h["id"], "item": h["item"], "why": h["why"],
+                        "ready": all(c["status"] == "met" for c in conds), "conditions": conds})
+    results.sort(key=lambda r: not r["ready"])  # stable: READY first
+    if args.json:
+        print(json.dumps(results, indent=2))
+        return
+    if not results:
+        print("no holds")
+    for r in results:
+        print(f"[{'READY' if r['ready'] else 'HELD'}] {r['id']} | {clean(r['item'], 90)}")
+        print(f"  why: {r['why']}")
+        for i, c in enumerate(r["conditions"], 1):
+            print(f"  [{i}] {c['spec']} -> {c['status']}: {c['detail']}")
+
+
+def holds_confirm(args):
+    data = load_holds()
+    hold = find_hold(data, args.id)
+    if not 1 <= args.n <= len(hold["conditions"]):
+        fail(f"{args.id} has {len(hold['conditions'])} conditions; n is 1-based")
+    cond = hold["conditions"][args.n - 1]
+    if not cond["spec"].startswith(("deployed:", "manual:")):
+        fail("only deployed: and manual: conditions are confirmed by hand; the others resolve from GitHub")
+    cond["confirmed"] = True
+    write_json(HOLDS, data)
+    print(f"confirmed {args.id} [{args.n}] {cond['spec']}")
+
+
+def holds_done(args):
+    data = load_holds()
+    find_hold(data, args.id)
+    data["holds"] = [h for h in data["holds"] if h["id"] != args.id]
+    write_json(HOLDS, data)
+    print(f"removed {args.id}")
+
+
+# ---------- due ----------
+
+def brains_conf_value(key):
+    path = Path(os.environ.get("BRAINS_CONF") or Path.home() / ".config" / "assistant" / "brains.conf")
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        return ""
+    value = ""
+    for line in lines:
+        line = line.strip()
+        if line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        if k.strip() == key:
+            value = v.strip().strip("\"'")
+    home = str(Path.home())
+    if value == "~" or value.startswith("~/"):
+        value = home + value[1:]
+    elif value == "$HOME" or value.startswith("$HOME/"):
+        value = home + value[5:]
+    return value
+
+
+UNCHECKED = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+\[ \]\s*")
+# Keyword, optional spaces/colon/bold marks, then the date. Dates after other words are "as of" dates.
+DEADLINE = re.compile(r"\b(?:due|before|by)\b[\s:*]*(\d{1,2})/(\d{1,2})/(\d{4})", re.I)
+
+
+def plain_text(line):
+    line = UNCHECKED.sub("", line)
+    line = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", line)
+    return line.replace("**", "").replace("__", "").strip()
+
+
+def due_items(todo_text, today, days):
+    """-> list of (days_left, date, text), overdue first (most overdue first), then soonest."""
+    found = []
+    for line in todo_text.splitlines():
+        if not UNCHECKED.match(line):
+            continue
+        m = DEADLINE.search(line)
+        if not m:
+            continue
+        try:
+            date = dt.date(int(m.group(3)), int(m.group(1)), int(m.group(2)))
+        except ValueError:
+            continue
+        left = (date - today).days
+        if left <= days:
+            found.append((left, date, plain_text(line)))
+    return sorted(found, key=lambda t: t[0])
+
+
+def cmd_due(args):
+    brain = brains_conf_value("WORK_BRAIN_DIR")
+    if not brain:
+        fail("WORK_BRAIN_DIR is not set in brains.conf")
+    todo = Path(brain) / "Todo.md"
+    try:
+        text = todo.read_text()
+    except OSError as exc:
+        fail(f"cannot read {todo}: {exc.strerror}")
+    items = due_items(text, dt.date.today(), args.days)
+    if args.json:
+        print(json.dumps([{"days_left": left, "due": d.strftime("%m/%d/%Y"), "text": t} for left, d, t in items], indent=2))
+        return
+    if not items:
+        print(f"no deadlines within {args.days} days")
+    for left, d, t in items:
+        label = f"OVERDUE {-left}d" if left < 0 else ("DUE today" if left == 0 else f"DUE in {left}d")
+        print(f"{label} | {d.strftime('%m/%d/%Y')} | {clean(t, 110)}")
+
+
+# ---------- comment ----------
+
+def thread_resolved(owner, repo, number, comment_id):
+    """True / False, or None when the comment is not in the PR's review threads."""
+    query = ("query($o:String!,$r:String!,$n:Int!,$after:String){repository(owner:$o,name:$r){pullRequest(number:$n){"
+             "reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{isResolved "
+             "comments(first:100){nodes{databaseId}}}}}}}")
+    after = None
+    for _ in range(5):
+        cmd = ["api", "graphql", "-f", "query=" + query, "-f", f"o={owner}", "-f", f"r={repo}", "-F", f"n={number}"]
+        if after:
+            cmd += ["-f", f"after={after}"]
+        threads = gh_json(cmd, "review threads")["data"]["repository"]["pullRequest"]["reviewThreads"]
+        for t in threads["nodes"]:
+            if any(c["databaseId"] == comment_id for c in t["comments"]["nodes"]):
+                return t["isResolved"]
+        if not threads["pageInfo"]["hasNextPage"]:
+            return None
+        after = threads["pageInfo"]["endCursor"]
+    return None
+
+
+def cmd_comment(args):
+    m = COMMENT_URL.match(args.url.strip())
+    if not m:
+        fail("expected a URL ending in #issuecomment-<id>, #discussion_r<id> or #pullrequestreview-<id>")
+    owner, repo, kind, number, anchor, cid = m.group(1), m.group(2), m.group(3), int(m.group(4)), m.group(5), int(m.group(6))
+    base = f"repos/{owner}/{repo}"
+    try:
+        if anchor == "issuecomment-":
+            c = gh_json(["api", f"{base}/issues/comments/{cid}"], "comment")
+        elif anchor == "discussion_r":
+            c = gh_json(["api", f"{base}/pulls/comments/{cid}"], "review comment")
+        else:
+            c = gh_json(["api", f"{base}/pulls/{number}/reviews/{cid}"], "review")
+        pr = gh_json(["api", f"{base}/{'pulls' if kind == 'pull' else 'issues'}/{number}"], "pull request")
+        me = run(["gh", "api", "user", "--jq", ".login"]).stdout.strip()
+        resolved = None
+        if anchor == "discussion_r":
+            resolved = thread_resolved(owner, repo, number, cid)
+    except RuntimeError as exc:
+        fail(str(exc))
+    user = c.get("user") or {}
+    login = user.get("login", "?")
+    is_bot = user.get("type") == "Bot" or login.endswith("[bot]")
+    is_me = bool(me) and login == me
+    state = "merged" if pr.get("merged") or pr.get("merged_at") else pr.get("state", "?")
+    created = c.get("created_at") or c.get("submitted_at") or "?"
+    print(f"author: {login}")
+    print(f"bot: {'yes' if is_bot else 'no'}")
+    print(f"is me: {'yes' if is_me else 'no'}")
+    print(f"created: {created}")
+    print(f"pr state: {state}")
+    if anchor == "discussion_r":
+        print("thread: " + ("unknown" if resolved is None else "resolved" if resolved else "unresolved"))
+    print(f"body: {clean(c.get('body') or '', 160)}")
+    reason = ("PR is " + state) if state != "open" else "thread resolved" if resolved else "author is me" if is_me else None
+    print(f"VERDICT: skip ({reason})" if reason else "VERDICT: may need a reply")
+
+
+# ---------- mark / since ----------
+
+def cmd_mark(_args):
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    LAST_SWEEP.write_text(f"{int(time.time())}\n")
+    print(f"marked {LAST_SWEEP.read_text().strip()}")
+
+
+def cmd_since(_args):
+    try:
+        epoch = int(LAST_SWEEP.read_text().strip())
+    except (OSError, ValueError):
+        print("none")
+        return
+    print(f"{epoch} | {dt.datetime.fromtimestamp(epoch).astimezone().strftime('%m/%d/%Y %I:%M %p %Z')}")
+
+
+# ---------- CLI ----------
+
+def build_parser():
+    ap = argparse.ArgumentParser(prog="sweep-state", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("snapshot")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--dry-run", action="store_true")
+    p.set_defaults(fn=cmd_snapshot)
+
+    holds = sub.add_parser("holds")
+    hs = holds.add_subparsers(dest="hcmd", required=True)
+    p = hs.add_parser("add")
+    p.add_argument("--item", required=True)
+    p.add_argument("--why", required=True)
+    p.add_argument("--until", action="append", required=True)
+    p.set_defaults(fn=holds_add)
+    p = hs.add_parser("list")
+    p.set_defaults(fn=holds_list)
+    p = hs.add_parser("check")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=holds_check)
+    p = hs.add_parser("confirm")
+    p.add_argument("id")
+    p.add_argument("n", type=int)
+    p.set_defaults(fn=holds_confirm)
+    p = hs.add_parser("done")
+    p.add_argument("id")
+    p.set_defaults(fn=holds_done)
+
+    p = sub.add_parser("due")
+    p.add_argument("--days", type=int, default=5)
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(fn=cmd_due)
+    p = sub.add_parser("comment")
+    p.add_argument("url")
+    p.set_defaults(fn=cmd_comment)
+    sub.add_parser("mark").set_defaults(fn=cmd_mark)
+    sub.add_parser("since").set_defaults(fn=cmd_since)
+    return ap
+
+
+def main():
+    args = build_parser().parse_args()
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main()
