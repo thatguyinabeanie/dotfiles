@@ -130,7 +130,7 @@ Add a "what changed" part to the overview, so I see unblocks and new blockers wi
    - Items that need me to act elsewhere (submit a pending review on GitHub) are listed, not asked.
    - Ask all the questions back to back first, with no relaying in between. Only after the last answer, relay every answer to its owning pane in one batch (step 3), then report what was sent in one short message. Why: on 12/14/2026 the user asked to streamline: all questions back to back, then delegate.
    - Why: on 12/14/2026 the user said they like one message listing everything, but do not want to answer everything at once.
-3. Relay my answer to the owning session by pane id:
+3. Relay my answer to the owning session by pane id. When an answer leads an agent to push, include in the relay: "after pushing, open the change in my Chrome (`/pull/<n>/commits/<sha>` or `/files`)". When a sweep finds that an agent pushed since the last sweep and did not open it, open those PR changes in Chrome myself:
    - `tmux send-keys -t <pane> -l "<message>"`
    - a short sleep
    - `tmux send-keys -t <pane> Enter`
