@@ -28,6 +28,8 @@ To read recent comments on one ticket, use `acli jira workitem comment list --ke
 
 **d. Priorities:** read `Priorities.md` in the work brain (`WORK_BRAIN_DIR` in `~/.config/assistant/brains.conf`). It is small, so read it directly.
 
+**d2. Work brain todo and queue (read-only):** in the same work brain directory, read `Todo.md` and `Queue.md` with a Read call or `sed -n`, and never edit them from the sweep. Take the open items (unchecked `- [ ]` lines) from `Todo.md`, especially "What matters first", "Waiting on you", and any item with a due date that is today or overdue. From `Queue.md` take "Pull next (top 5)", "Now", and "Blocked on the user"; skip "Later", "Ideas", and "Done". Note each item's source file and section, and the note's `updated` date (as of date) from its frontmatter. If a note is missing, say so in one line and carry on.
+
 **e. Slack, one read-only Haiku subagent** (`model: haiku`, name it `[Haiku] attention-sweep slack`; Slack is reachable only through the Slack MCP, so a script cannot do this). It reads, and posts nothing:
 - The deploy channel `#notifications-prod` (private; find its id with `slack_search_channels`, `channel_types=public_channel,private_channel`). Read with `response_format=detailed` (`concise` returns empty bot bodies), and keep paging with the cursor until messages are older than the cutoff; never stop at the first 10, since a busy afternoon pushes my deploys off the first page. For a standup brief, the cutoff is the start of the previous workday. Look up each deploy commit's headline so the brief names what shipped. Report my own deploys (success, failure, warnings such as a failed sourcemap upload), and any failed or rolled-back deploy by others that touches repos I have open PRs in.
 - Direct messages and mentions addressed to me since the cutoff (default: today 00:00 local): `slack_search_public_and_private` with `to:me` and `after:<cutoff>`, `include_bots=true`.
@@ -81,6 +83,7 @@ Do this only for items I am about to discuss, not for every item. Search transcr
 ## 5. Present, then go one item at a time
 
 1. Show one short grouped list: needs you now (P0 and P1 first), probably low priority, waiting on others, done. Put the owning session next to each item. Name parked items in one line.
+   - Include the work brain items from step 1 (d2) in the same groups, tagged with their source (for example `Todo.md > Waiting on you`) and as-of date. Drop a brain item when a Jira ticket or PR already in the list covers it (match by ticket key, PR number, or clear title overlap) and show the brain source next to that existing row instead. Apply the same `Priorities.md` tiers to brain items. Brain notes can be stale, so re-check an item's live state (ticket, PR, pane) before presenting it as open.
 2. Then take one item at a time: show the item and its context, give lettered options with a recommendation, ask one question, and wait.
 3. Relay my answer to the owning session by pane id:
    - `tmux send-keys -t <pane> -l "<message>"`
