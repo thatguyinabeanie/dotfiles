@@ -5,9 +5,16 @@
 Find everything waiting on me, find the Claude session that owns each item, then walk me
 through the items one at a time.
 
+## Who runs the sweep
+
+- The main session never runs the sweep inline. It spawns ONE background subagent on Sonnet (`model: sonnet`, named `[Sonnet] attention-sweep`) that does steps 1 to 4: gathering, fresh re-checks, finding owner sessions and panes, and ranking. The main session stays free to talk to me.
+- The subagent returns a compact ranked list. Per item: a plain description, PR or ticket links, what it needs from me, lettered options with a recommendation, and the owning tmux target (`session:window` plus pane id). It never posts, comments, answers prompts, or types into panes.
+- The main session presents the items one at a time (step 5). Right before each one, it does one quick check of that pane to make sure I have not already answered, switches my tmux to it if the item is still open, and relays my answers. Re-check passes after I answer everything (step 5, item 5) are new background runs of the same subagent.
+- Why: on 12/14/2026 the user asked for sweeps to run as a subagent, on Sonnet, to keep the main agent free for their input.
+
 ## Token budget
 
-- Scripts gather data (zero tokens). Haiku only for the Atlassian MCP fallback if `jira-inbox` fails. Never use Opus or Sonnet for gathering.
+- Scripts gather data (zero tokens). Inside the sweep subagent, Haiku only for the Atlassian MCP fallback if `jira-inbox` fails. No Opus for gathering.
 - Never paste raw `gh` or `jq` JSON into this session. Read only the compact outputs below.
 
 ## 1. Gather (parallel, token-lean)
