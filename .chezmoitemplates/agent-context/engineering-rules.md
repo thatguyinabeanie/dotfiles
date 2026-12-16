@@ -78,3 +78,17 @@ When I ask for a review, an assessment, or your thoughts, the deliverable is ana
   sibling PRs because it seems logical.
 - If I don't name anyone, re-request the reviewers already on each PR and ask before adding
   anyone new. Review requests notify people, and that cost is mine to decide.
+
+## Shell Commands Guard Hooks Can Read
+
+Command guard hooks (for example an on-call prod guard) ask me to approve any command whose
+program they cannot see, and I usually can't judge those prompts either. I want to be asked as
+little as possible, so write every command so a guard can read it:
+
+- Name the program literally: `/abs/path/to/venv/bin/python -m pytest`, not
+  `V=/abs/path; $V/bin/python`. Never use a variable, `$(...)`, or `eval` as the program.
+- Set environment variables as literal prefixes (`VIRTUAL_ENV=/abs/path git commit ...`).
+- Write files with the file tools, not heredocs, and keep cluster CLI names out of command
+  text except in plain `git`, `grep`, `echo`, or `cat` calls with literal arguments.
+- If a guard denies a command, follow its hint and rewrite the command. Never work around it.
+- Put these rules, with the exact paths to use, in every subagent brief.
