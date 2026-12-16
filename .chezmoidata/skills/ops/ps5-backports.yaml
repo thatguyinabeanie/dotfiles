@@ -1,0 +1,5 @@
+skills:
+  ps5-backports:
+    description: "Use when updating or backporting games on the jailbroken PS5-470 (FW 12.20, Relapse plus nexHEN), including PatchDL official updates, Prospero Patches SC links for firmware-compatible patches, modular backport overlays under /data/homebrew/backports, FPKG installs via the nexHEN Package Installer, and titles like GTA 6 whose newest patch needs newer firmware. Also use when a PS5 game update stalls at 0%, hangs at 'copying the update file', or needs the newest patch that still runs on 12.20."
+    group: ops
+    environments: [home]

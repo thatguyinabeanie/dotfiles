@@ -1,0 +1,218 @@
+{{ template "skills/frontmatter.tmpl" (dict "name" "ps5-backports" "root" .) }}
+
+# PS5 backports and game updates (jailbroken PS5-470)
+
+Getting PS5/PS4 game updates onto the jailbroken console at FW 12.20, and
+backporting patches that officially need newer firmware. Established in the
+12/12 to 12/16/2026 sessions.
+
+## Read first
+
+- Brain: `home/PS5 Jailbreak Setup.md` (console, stack, DNS, cold boot) and
+  `home/PS5 Game Install and Update Cycle.md` (install/update/DLC cycle,
+  per-title state). Read the relevant parts before acting.
+- Console: PS5-470, `192.168.1.155`, FW 12.20. Relapse (tethered) + nexHEN
+  (bundled kstuff-ng) + ShadowMount+. FTP 2121 anonymous when the jailbreak
+  is loaded. PatchDL autoloads with nexHEN (port 12880).
+
+Verify live state before claiming anything: FTP listing, PatchDL UI at
+`http://192.168.1.155:12880`, and `/user/appmeta/<TITLE>/param.json`
+(`contentVersion` is the installed version).
+
+## Boundaries
+
+- Only games the user owns (disc or purchase). Do not fetch or link pirated
+  copies. Shared backports and scene FPKGs are untrusted third-party
+  binaries; say so, and prefer building from the user's own dump.
+- Never update system firmware. It is one-way, Sony only serves the latest
+  PUP, and it kills the jailbreak. Keep `ps5.update.playstation.net`
+  blocked in NextDNS, decline any system update prompt, and never update
+  via USB or Safe Mode.
+- Do not upload large pkgs (e.g. GTA 6) without the user asking in that
+  moment. Paused uploads stay paused.
+
+## Decision tree
+
+1. **Official patch that runs on 12.20 exists?** Use PatchDL (workflow A).
+   This is the preferred path. Example: Ghost of Tsushima 02.024.000
+   (needs FW 9.40). The newest patch (02.025.000, FW 14.23) is not usable.
+2. **Newest official patch needs newer firmware, and that specific patch
+   matters?** Consider a backport (workflows B to D). If nobody has
+   documented what the new patch changes, say so before investing effort.
+3. **Just a normal pkg install?** Use workflow E.
+
+Sony's CDN only serves the newest patch. Older official versions come
+through the Prospero Patches (PS5) / Orbis Patches (PS4) catalogs.
+
+## Non-negotiables (learned the hard way)
+
+- **Never delete a pkg after install.** PS5 installs are lazy: only some
+  chunks are written at install time, the rest are fetched from the source
+  pkg on first launch. Deleting the source hangs the game at
+  "copying the update file...". PatchDL's "Delete package after install"
+  must stay off.
+- **Installs serialize.** One install at a time. A second install queued
+  behind a running one stalls or fails.
+- **Base game on internal storage** for patched/updated disc games. Games
+  left on the M.2 extended storage stall at "Reading the package... 0%".
+  FPKGs must be installed on the internal drive.
+- **Keep the disc in the drive** while a disc game's update installs.
+- **Never autoload kstuff separately with nexHEN.** nexHEN bundles
+  kstuff-ng and applies it at bootstrap. A second copy starts the payload
+  twice.
+- **Console DNS matters for stock updates, not for PatchDL.** PatchDL
+  resolves Sony servers with its own public DNS and leaves system DNS
+  alone. The Relapse exploit DNS breaks all general internet (network
+  errors on update checks). Use NextDNS (with only the firmware domain
+  blocked) for stock update attempts. Blocking `np.dl`/`prod.dl` can
+  break the WebKit Autoloader/User's Guide bootstrap after a reboot; if
+  bootstrap fails, temporarily disable those entries, bootstrap, then
+  re-enable.
+- **Check the firmware floor of every patch before installing** (PatchDL
+  labels it, e.g. "needs FW 14.23"). A patch above 12.20 refuses to run.
+- nexHEN injection removes the stock "Check for Update" menu item
+  (it adds ★ nexHEN Cheats, ★ Delete Update). The stock item only appears
+  on a stock console, e.g. after a reboot before re-running the jailbreak.
+
+## Workflow A: PatchDL official update
+
+1. Jailbreak loaded, PatchDL UI reachable at `http://192.168.1.155:12880`.
+   In the OpenCode built-in browser, open it with `tabs.open` and drive it
+   there. Confirm Settings: "Delete package after install" is unchecked.
+2. Filter Updates. Pick the game. If it shows "Old FW patch", that means
+   Sony only serves a too-new version; go to workflow B for that game.
+   Otherwise press Download.
+3. Wait for the download to finish. The pkg file size on disk is
+   preallocated, so judge completion by PatchDL state
+   (`/data/patchdl/<TITLE>/state.json`: `done_bytes` == `total`) or the UI
+   showing Install. "Install after download" installs automatically.
+4. Verify: `contentVersion` in `/user/appmeta/<TITLE>/param.json` equals
+   the target version, and launch the game once.
+5. Leave the pkg where PatchDL put it (`/data/patchdl/<TITLE>/`). Note
+   its size in the brain record (space cost is the price of lazy chunks).
+
+## Workflow B: Old FW patch via Prospero Patches SC link
+
+1. In PatchDL, press "Old FW patch" / "Other versions" for the title.
+   If Sony's newest needs newer firmware, PatchDL explains and asks for
+   the SC link for the older version from Prospero Patches.
+2. The user does this part in their real browser. On 12/16/2026 the
+   OpenCode embedded browser failed Prospero's Turnstile check every
+   time ("Verification failed"), including in a fresh tab, so use
+   `open https://prosperopatches.com/<TITLEID>` on the Mac instead.
+3. Steps on the page: tap the wanted version, pass any human check, then
+   under "Additional Files" press and hold the **SC** button and choose
+   Copy Link. PatchDL takes the full piece list from that link.
+4. Paste the link into PatchDL's Link box (or the user sends it in chat
+   and you paste it), press Start/Download, then continue as in A.
+
+## Workflow C: Shared modular backport overlay
+
+Use only when no official compatible patch exists.
+
+1. Sources are community threads/repos and FPKG dumps. Treat every file
+   as untrusted. The base game must already be installed on the console.
+2. Copy the overlay folder to `/data/homebrew/backports/<TITLE>` over FTP.
+   Delete any other backport folder for the same title first (stale
+   folders conflict). ShadowMount+ loads the overlay at launch.
+3. The backport usually must match the installed game version exactly.
+   Check `contentVersion` before installing.
+4. Launch and verify (workflow A step 4). Known failure mode on old
+   firmware: broken texture streaming (blurry/checkerboard/pop-in),
+   caused by backport quality and firmware gap, not the mount. See
+   [kraken-mount #130](https://github.com/quer3q/kraken-mount/issues/130).
+
+## Workflow D: Build your own backport from an owned dump
+
+Point to the recipe, do not reinvent it from memory:
+[ps5-tools/backport/RECIPE.md](https://github.com/CreamyG31337/ps5-tools/blob/main/backport/RECIPE.md).
+
+Outline: untouched dump (folder or `.pkg`) of a game you own, console
+system libs pulled over ftpsrv (it decrypts on download) to build the
+target firmware function table, run the backporter on the PC (Python),
+install the overlay as in workflow C. Expect fakelib/SDK-rename friction
+(AGC, PM4) on newer SDK games; the recipe documents the workarounds.
+
+## Workflow E: Install a pkg via Package Installer
+
+1. Header sanity check before uploading: first bytes `7f 46 49 48`
+   (`.FIH`), same as any PS5 pkg. Compare sizes after transfer.
+2. Put the pkg in `/data/nexHEN/pkgs` over FTP (resumable with
+   `curl -C -`), or push to port 9090, or use nexHEN Toolbox →
+   Package Installer. Remotely, shsrv (port 2323) has `pkg_install <path>`;
+   it returns after handing off to the console installer, so verify the
+   result via `contentVersion`, not the shell reply.
+3. One install at a time, disc in for disc titles, internal storage.
+
+## GTA 6 specific (PPSA38500)
+
+Research summary 12/16/2026, also in the brain note:
+
+- Official build needs FW 14.22+; the jailbreak ceiling is 13.60, so the
+  official build can never run here.
+- The scene FPKG (v01.002.001, 216.5 GB) reportedly carries a lowered
+  floor (min 12.00) and reportedly runs on 12.00 to 13.60 without a
+  backport. Backports are reported necessary only below the floor (11.40
+  testers needed one; 12.60 confirmed running with kstuff-lite 1.11).
+- FPKGs must be installed on internal storage. Mount-based routes
+  (ShadowMount+/Kraken) break texture streaming on old firmware.
+- Sensitive to the exact kstuff build: "stuck at Please wait..." is the
+  known failure. Reports name kstuff 1.15-dr-test3 and kstuff-lite 1.11
+  working; kstuff-ng (bundled in nexHEN) is reported failing by some and
+  is unproven for this title on this console.
+- State on the home Mac: `~/Downloads/gta6-PPSA38500-v01.002.001.pkg`
+  (216,513,692,961 bytes). Upload only when the user asks.
+
+## Verification
+
+| Check | How |
+|---|---|
+| Installed version | `contentVersion` in `/user/appmeta/<TITLE>/param.json` |
+| Download complete | PatchDL UI, or `done_bytes` == `total` in `state.json` |
+| Chunks present | List `<chunk>` locus in `/user/app/<TITLE>/app.xml`; locus 3 = not installed |
+| It boots | Launch it. "Copying the update file..." hanging = missing chunks or deleted source |
+| Logs | PatchDL Logs page; nexHEN `/data/nexHEN/logs/daemon.txt` |
+
+## Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| No "Check for Update" in menu | nexHEN injected its own menu | Reboot and use stock menu before jailbreak, or use PatchDL |
+| Update check fails with network error | Console DNS left on Relapse exploit DNS | Switch console DNS back to NextDNS |
+| Install stalls at 0% "Reading the package" | Another install running; base on M.2; pkg source deleted; disc out | Serialize installs; move base to internal; restore pkg; disc in |
+| Hangs at "copying the update file" on launch | Lazy chunks missing, source pkg deleted | Restore/re-download the pkg, keep it, relaunch. If still stuck: clean reinstall of the game |
+| Stuck at "Please wait..." (GTA 6) | Wrong kstuff build for the title | Try a different kstuff build (see GTA 6 notes); reboot first |
+| Autoloader fails after DNS changes | `np.dl`/`prod.dl` blocked at bootstrap | Temporarily disable those denylist entries, bootstrap, re-enable |
+| Texture streaming broken | Backport quality / big firmware gap | Better backport or a firmware-compatible patch; mounts make it worse |
+
+Clean reinstall reset (when state is wedged): uninstall the game from the
+console UI, reinstall from disc to internal storage, then re-apply the
+patch with the pkg retained. Deleting update state only: tile → Options →
+★ Delete Update.
+
+## Record in the brain
+
+After every successful install or backport, update
+`home/PS5 Game Install and Update Cycle.md` in the personal brain
+(`~/.local/share/brain`), per title:
+
+- Title ID, game version before, version after, firmware the patch needs
+- Method: PatchDL official, Old FW patch (SC link), shared overlay, built
+  from own dump, or Package Installer
+- Source: disc, Prospero version, repo/forum URL (cite it)
+- Pkg location and size kept on the console (lazy chunk source)
+- Verified: date, `contentVersion` check, launched OK / known issues
+- Follow the brain's commit rules: explicit paths, `git pull --rebase`
+  before push, never force push, never `--no-verify`
+
+If the stack changes (kstuff build, loader), update
+`home/PS5 Jailbreak Setup.md` too.
+
+## Sources
+
+Brain notes above; [PatchDL](https://github.com/knutwurst/ps5-patchdl)
+README and v0.3.17 release notes; [nexHEN](https://github.com/ItsJokerZz/nexHEN)
+README/docs; [ps5-tools backport recipe](https://github.com/CreamyG31337/ps5-tools/blob/main/backport/RECIPE.md);
+[kraken-mount #130](https://github.com/quer3q/kraken-mount/issues/130);
+[redteamrelay GTA VI on 12.60](https://www.redteamrelay.com/posts/gta-vi-loading-on-a-fat-ps5-with-firmware-1260-and-kraken-mount-042/);
+live console checks via FTP, PatchDL UI, and shsrv (12/16/2026).
