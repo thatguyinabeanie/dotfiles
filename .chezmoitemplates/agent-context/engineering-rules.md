@@ -90,5 +90,8 @@ little as possible, so write every command so a guard can read it:
 - Set environment variables as literal prefixes (`VIRTUAL_ENV=/abs/path git commit ...`).
 - Write files with the file tools, not heredocs, and keep cluster CLI names out of command
   text except in plain `git`, `grep`, `echo`, or `cat` calls with literal arguments.
+- To check whether an environment variable is set, test it without printing it:
+  `[ -n "$VAR" ] && echo set || echo unset`. Never `echo "${VAR:-unset}"`: that prints the value
+  when it is set, and an env-leak guard blocks it.
 - If a guard denies a command, follow its hint and rewrite the command. Never work around it.
 - Put these rules, with the exact paths to use, in every subagent brief.
