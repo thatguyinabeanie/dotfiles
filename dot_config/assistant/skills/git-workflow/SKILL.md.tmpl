@@ -10,11 +10,14 @@
   unpushed for an entire task.
 - Open a PR early, as soon as a branch exists remotely and there's something to review, if one
   doesn't already exist. {{ if eq .WORK_ENVIRONMENT true }}Draft/WIP PRs are fine.{{ else }}Never open it as a draft.{{ end }} Use the `github-prs` skill for the PR itself.
-- After every push to a PR branch, open the pushed change in my Chrome so I can see it:
-  `open -a "Google Chrome" "https://github.com/<owner>/<repo>/pull/<n>/commits/<new head sha>"` for one new
-  commit, or `.../pull/<n>/files` after a rebase, restack, or several commits. For a stack, open each PR
-  that changed. Say in your report which tabs you opened. Why: on 12/14/2026 the user said that after
-  delegated work is pushed, they want to see the changes in the PR in Chrome.
+- After every push to a PR branch, open the pushed change where I can see it: the Claude Desktop
+  built-in browser pane first (`mcp__Claude_Browser__navigate` or `preview_start` with the URL), at
+  `https://github.com/<owner>/<repo>/pull/<n>/commits/<new head sha>` for one new commit, or `.../pull/<n>/files`
+  after a rebase, restack, or several commits. For a stack, open each PR that changed. Fall back to Chrome
+  (`open -a "Google Chrome" <url>`) only when the built-in browser is unavailable (for example a terminal session,
+  or the pane can't reach the page). Say in your report what you opened and where. Why: on 12/14/2026 the user
+  wanted to see pushed changes after delegated work; on 12/17/2026 they moved to Claude Desktop and said "the built
+  in browser is how i will view code that i am working on and also review code", with Chrome as a fallback.
 
 ## CI
 

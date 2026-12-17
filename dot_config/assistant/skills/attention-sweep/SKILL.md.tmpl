@@ -24,7 +24,7 @@ and "is anything no longer blocking us?". Every sweep covers all of these, not j
 | Email | Unread mail from people (not notification mail) since the last sweep | 1h |
 | Holds | Things I said to wait on ("hold X until Y is merged and deployed"), checked every sweep (`sweep-state holds check`) | 4c |
 | What changed | No longer blocking, newly blocked (dismissed approvals, failed CI), still blocking and on whom, teammates' new PRs touching my work, confirmed deploys | 4b |
-| Pushes | Open any delegated push I have not seen in Chrome | 5.3 |
+| Pushes | Open any delegated push I have not seen in the built-in browser (Chrome as fallback) | 5.3 |
 
 Then: one overview message, questions back to back with the question prompt, all answers relayed
 to the owning agents in one batch, and a re-check until nothing waits on me. When I say "respond on
@@ -193,7 +193,7 @@ A hold is something I told you to wait on, with the condition that releases it (
    - Items that need me to act elsewhere (submit a pending review on GitHub) are listed, not asked.
    - Ask all the questions back to back first, with no relaying in between. Only after the last answer, relay every answer to its owning pane in one batch (step 3), then report what was sent in one short message. Why: on 12/14/2026 the user asked to streamline: all questions back to back, then delegate.
    - Why: on 12/14/2026 the user said they like one message listing everything, but do not want to answer everything at once.
-3. Relay my answer to the owning session by pane id. When an answer leads an agent to push, include in the relay: "after pushing, open the change in my Chrome (`/pull/<n>/commits/<sha>` or `/files`)". When a sweep finds that an agent pushed since the last sweep and did not open it, open those PR changes in Chrome myself:
+3. Relay my answer to the owning session by pane id. When an answer leads an agent to push, include in the relay: "after pushing, open the change in the Claude Desktop built-in browser, Chrome as fallback (`/pull/<n>/commits/<sha>` or `/files`)". When a sweep finds that an agent pushed since the last sweep and did not open it, open those PR changes in the built-in browser myself (Chrome as fallback):
    - `tmux send-keys -t <pane> -l "<message>"`
    - a short sleep
    - `tmux send-keys -t <pane> Enter`
@@ -201,11 +201,11 @@ A hold is something I told you to wait on, with the condition that releases it (
 4. If only an inactive session exists, offer to resume it in a tmux window.
 5. After I have answered every item, go back and check again without being asked: re-fetch each item's live state, read each agent pane for new questions or permission prompts (switch my tmux to any prompt), and present whatever is new the same way, one at a time. Stop only when a fresh pass finds nothing waiting on me.
 
-## 6. Chrome
+## 6. Built-in browser (Chrome as fallback)
 
-- When I ask, open the items that need me: `open -a "Google Chrome" <url>`. Use the `/files` tab for pending reviews.
-- Afterward, close those tabs with `osascript`, matching on URL.
-- Say when no tab matched. I may have closed them already.
+- Open the items that need me in the Claude Desktop built-in browser pane (`mcp__Claude_Browser__navigate` or `preview_start` with the URL, one tab each via `tabs_create`). Use the `/files` tab for pending reviews. Why: on 12/17/2026 the user said the built-in browser is where they view and review code and that ideally they don't leave that view.
+- Fall back to Chrome (`open -a "Google Chrome" <url>`, or Claude in Chrome for things the pane can't do, such as attaching images to a GitHub comment) only when the built-in browser is unavailable or can't do the step.
+- Afterward, close the tabs you opened (`tabs_close` in the pane; for Chrome, `osascript` matching on URL). Say when no tab matched. I may have closed them already.
 
 ## 7. Safety
 
