@@ -168,7 +168,7 @@ Add a "what changed" part to the overview, so I see unblocks and new blockers wi
 - Tracked items: my open in-sprint PRs, PRs and tickets named in the work brain's project notes and `Todo.md` (for example the Ruby CVE path, the Quick analyses and Datasets stacks), the PRs my blocked tickets wait on, and PRs I reviewed.
 - Report these, each with a plain description and links:
   - **No longer blocking:** an approval arrived, a dependency merged or deployed (confirm a deploy in `#notifications-prod`, matching the commit, not just a merge), a ticket's blocker closed, CI turned green.
-  - **Newly blocked or worse:** an approval was dismissed (a force-push or restack dismisses approvals; compare each PR's review states), CI failed, a conflict appeared, a stack's base PR still lacks approval.
+  - **Newly blocked or worse:** an approval was dismissed (a force-push, a restack or even a plain push dismisses approvals, in both console and popsicle; compare each PR's review states), CI failed, a conflict appeared, a stack's base PR still lacks approval.
   - **Still blocking:** what each blocked ticket or PR waits on, and on whom.
   - **New PRs and comments from teammates that touch my work** (for example a teammate opening a PR that my ticket depends on), and new review requests.
 - Why: on 12/14/2026 the user asked "is there anything that was previously blocking us that is no longer blocking us?" and said these are the kinds of things that belong in an attention sweep.

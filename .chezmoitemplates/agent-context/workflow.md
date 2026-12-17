@@ -44,8 +44,11 @@ stay in that one window.
   getting CI green on its PR before it reports done (decided December 17, 2026). It reads the
   failing job, fixes what its own change caused with a plain push, and for a failure unrelated to
   the PR's scope (a flake, a failure already on `main` or on a base PR, infra) it adds the repo's
-  ticket build label so automation files a Jira ticket with the build error: `Ticket Build` in
-  console and `ticket build` in popsicle (check the repo's exact label name). Put this in every
+  ticket build label (`Ticket Build` in console, `ticket build` in popsicle). The label starts a
+  script that reads the branch's latest CircleCI pipeline and files or updates Jira tickets for
+  failing tests only, comments on the PR, and assigns a test that keeps failing to me. Lint,
+  typecheck and build failures get no ticket. Add the label once per PR, after the failing
+  pipeline finishes, because adding it again inflates the failure counts. Put this in every
   work brief. When I ask for a check on a PR I author that is already red, send a subagent to do
   the same.
 - **The orchestrator owns collisions between subagents that use Docker** (decided December 17, 2026).

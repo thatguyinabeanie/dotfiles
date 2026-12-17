@@ -37,4 +37,9 @@
 {{- if eq .WORK_ENVIRONMENT true }}
 - For CircleCI questions or CI troubleshooting, use the CircleCI MCP tools instead of the
   `circleci` CLI. No `CIRCLECI_TOKEN` needed, the MCP server handles auth.
+- Fixing CI is part of the work. On a PR I author, fix the failures your change caused. For a failing
+  test that is unrelated to the PR's scope (a flake, or already failing on `main` or a base PR), add
+  the repo's ticket build label once, after the pipeline finishes: `Ticket Build` in console,
+  `ticket build` in popsicle. It files or updates a Jira ticket for failing tests only (not lint or
+  build), comments on the PR, and assigns a repeat failure to me. Decided December 17, 2026.
 {{- end }}
