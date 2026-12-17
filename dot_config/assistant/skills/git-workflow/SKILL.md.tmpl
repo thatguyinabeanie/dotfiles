@@ -7,7 +7,10 @@
 - Commit often, in small logical chunks. Commit messages should be brief but detailed: precise
   and direct, no fluff, explaining why not just what.
 - Push less often than you commit, but still somewhat regularly. Don't let a branch sit
-  unpushed for an entire task.
+  unpushed for an entire task. When I ask for work (orchestrator and subagents alike), push after
+  each meaningful chunk so the draft PR stays current. Why: on December 17, 2026 the user said an
+  early draft PR plus regular commits and pushes lets them watch the work happen without
+  interrupting the agents.
 - Open a PR early, as soon as a branch exists remotely and there's something to review, if one
   doesn't already exist. {{ if eq .WORK_ENVIRONMENT true }}Draft/WIP PRs are fine.{{ else }}Never open it as a draft.{{ end }} Use the `github-prs` skill for the PR itself.
 - After every push to a PR branch, open the pushed change where I can see it: the Claude Desktop
