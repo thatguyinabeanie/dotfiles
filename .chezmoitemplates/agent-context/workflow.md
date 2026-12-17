@@ -40,6 +40,14 @@ stay in that one window.
   reports to me.
 - **When I ask for work, open a draft PR early and push after each meaningful chunk.** This lets me
   watch the work in the built-in browser without interrupting the agents.
+- **Fixing CI is part of the work, not a follow-up.** Every implementation subagent's scope includes
+  getting CI green on its PR before it reports done (decided December 17, 2026). It reads the
+  failing job, fixes what its own change caused with a plain push, and for a failure unrelated to
+  the PR's scope (a flake, a failure already on `main` or on a base PR, infra) it adds the repo's
+  ticket build label so automation files a Jira ticket with the build error: `Ticket Build` in
+  console and `ticket build` in popsicle (check the repo's exact label name). Put this in every
+  work brief. When I ask for a check on a PR I author that is already red, send a subagent to do
+  the same.
 - **On a PR I author, run a local zero-context Claude review before asking any human or Copilot to
   review.** Pick the review effort yourself. Fix every real bug. Triage the rest into fix now,
   follow-up PR, follow-up ticket or skip, with an opinion on each, and keep scope creep low
