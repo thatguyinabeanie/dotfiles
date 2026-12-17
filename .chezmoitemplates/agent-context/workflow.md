@@ -48,6 +48,14 @@ stay in that one window.
   console and `ticket build` in popsicle (check the repo's exact label name). Put this in every
   work brief. When I ask for a check on a PR I author that is already red, send a subagent to do
   the same.
+- **The orchestrator owns collisions between subagents that use Docker** (decided December 17, 2026).
+  Before starting two or more subagents that touch Docker, check what is already running
+  (`docker ps`, `docker compose ls`) and give each agent its own compose project name, host ports,
+  database and volumes, or make them take turns. Only one agent writes to a shared service (a
+  database, Redis, Elasticsearch, a job worker) at a time, and a stack another session runs is
+  never repointed or restarted without that session's owner saying yes. Put the assignment and
+  the cleanup command in each brief, check for collisions when agents report, and remove what
+  they started when they finish.
 - **On a PR I author, run a local zero-context Claude review before asking any human or Copilot to
   review.** Pick the review effort yourself. Fix every real bug. Triage the rest into fix now,
   follow-up PR, follow-up ticket or skip, with an opinion on each, and keep scope creep low
