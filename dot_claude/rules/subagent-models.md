@@ -8,6 +8,11 @@ delegate-implementation-to-subagents rule live in CLAUDE.md; this file covers wh
   not file dumps.
 - This matters most when the main session runs on an expensive model (Fable or Opus). I have hit
   spend limits when agents did work a cheaper model could have done.
+- **Orchestrator setup (decided December 17, 2026):** my orchestrator sessions run Sonnet at medium
+  effort with Opus as the advisor. That is enough for routing, tracking and reporting. When a step
+  needs deeper thinking (design, security, ambiguous tracing, weighing review findings), spawn an Opus
+  subagent for it and have it report its findings back to the orchestrator. Do not switch the
+  orchestrator itself to Opus for that.
 
 ## Pick the cheapest model that fits
 
