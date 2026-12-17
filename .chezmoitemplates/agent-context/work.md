@@ -57,8 +57,8 @@ merged and deployed but could not be owner reviewed until a later ticket wired i
 
 ## Finishing a Feature
 
-When you implemented a feature (not when reviewing someone else's work), it is not complete until
-these steps are done, in order:
+When you implemented a feature or any PR I author (not when reviewing someone else's work), it is
+not complete until these steps are done, in order. Decided December 17, 2026:
 
 1. **Open a PR.** Push the branch and open a pull request with the changes (load `git-workflow`
    and `github-prs`). This rule counts as my go-ahead to push and open the PR, unless the repo's
@@ -72,11 +72,21 @@ these steps are done, in order:
    pass your reasoning, summaries, or opinions about the change, so its read is not anchored on
    yours. Ask it to follow the Code Review rules below and return its findings with file and line
    for each; it does not post anything itself.
-4. **Post the findings on the PR.** Batch them into one GitHub review, with inline comments where
-   they apply, and leave it pending (not submitted), per the `github-prs` skill. If there are no
-   findings, still post a pending review that says so.
-5. **Report back.** Give me the PR link, the effort level and why, and a short summary of the
-   findings. Fixing them is a separate step I decide on.
+4. **Triage the findings, with an opinion on each.** Sort every finding into one of these:
+   - **Fix now:** every real bug, plus anything small that is in the ticket's scope. A fix
+     subagent does it on the PR branch, and the reviewer (or a fresh one) checks the fix.
+   - **Follow-up PR:** in scope for the ticket but not needed for this PR to be correct.
+   - **Follow-up Jira ticket:** its own separate scope. Draft the ticket; don't create it
+     without my yes.
+   - **Skip:** not worth doing, with a one-line reason.
+   Keep scope creep to a minimum. Weigh whether the code is behind a feature flag (a flag-gated
+   path that no user reaches yet can take a follow-up more easily than a live one). I make the
+   final call, so surface the triage with your recommendation; fixing real bugs does not wait.
+5. **Only then ask for review.** Never request a human or Copilot review on a PR I author until
+   the local review has run and its real bugs are fixed.
+6. **Report back.** Give me the PR link, the effort level and why, what was fixed, and the
+   triage table for the rest (finding, recommendation, why). Post findings to GitHub only if I
+   ask; then batch them into one pending review per the `github-prs` skill.
 
 ## Code Review
 
