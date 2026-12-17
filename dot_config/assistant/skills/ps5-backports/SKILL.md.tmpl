@@ -182,6 +182,7 @@ Research summary 12/16/2026, also in the brain note:
 | Update check fails with network error | Console DNS left on Relapse exploit DNS | Switch console DNS back to NextDNS |
 | Install stalls at 0% "Reading the package" | Another install running; base on M.2; pkg source deleted; disc out | Serialize installs; move base to internal; restore pkg; disc in |
 | Hangs at "copying the update file" on launch | Lazy chunks missing, source pkg deleted | Restore/re-download the pkg, keep it, relaunch. If still stuck: clean reinstall of the game |
+| Game says "data is corrupted" at launch | Launched while the lazy chunk copy was still in progress | Wait for the copy to finish (version stable, all chunks listed in `app.xml` are installed), then launch |
 | Stuck at "Please wait..." (GTA 6) | Wrong kstuff build for the title | Try a different kstuff build (see GTA 6 notes); reboot first |
 | Autoloader fails after DNS changes | `np.dl`/`prod.dl` blocked at bootstrap | Temporarily disable those denylist entries, bootstrap, re-enable |
 | Texture streaming broken | Backport quality / big firmware gap | Better backport or a firmware-compatible patch; mounts make it worse |
