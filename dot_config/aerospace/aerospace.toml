@@ -222,12 +222,6 @@ run = 'move-node-to-workspace S'
 [[on-window-detected]]
 if.app-id = 'com.elgato.studio'
 run = 'move-node-to-workspace E'
-
-# Force Tidal to automatically move to workspace T when opened
-[[on-window-detected]]
-if.app-id = 'com.tidal.desktop'
-run = 'move-node-to-workspace T'
-
 # =============================================================================
 # SERVICE MODE KEYBINDINGS
 # =============================================================================
