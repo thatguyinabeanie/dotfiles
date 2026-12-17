@@ -24,6 +24,28 @@
   that you run after applying changes (for example, spawning fresh agent sessions in tmux to inspect
   real turn-0 state), rather than handing runtime checks to me.
 
+## Desktop Orchestrator Workflow
+
+Decided December 17, 2026. I work through a few orchestrator sessions in Claude Desktop and want to
+stay in that one window.
+
+- **The orchestrator runs Sonnet at medium effort, with an Opus advisor.** When it needs deeper
+  thinking, it spawns an Opus subagent and takes the findings back. Details are in
+  `~/.claude/rules/subagent-models.md`.
+- **Show what needs my attention in the Desktop built-in browser pane**, not in Chrome: PRs to
+  review, pushed changes, CI failures, tickets. Use Chrome only as a fallback, when the pane is
+  unavailable or can't do the step.
+- **Track state in the work brain**, committed and pushed.
+- **Reviews and other work go to subagents.** They report to the orchestrator, and the orchestrator
+  reports to me.
+- **When I ask for work, open a draft PR early and push after each meaningful chunk.** This lets me
+  watch the work in the built-in browser without interrupting the agents.
+- **On a PR I author, run a local zero-context Claude review before asking any human or Copilot to
+  review.** Pick the review effort yourself. Fix every real bug. Triage the rest into fix now,
+  follow-up PR, follow-up ticket or skip, with an opinion on each, and keep scope creep low
+  (consider feature flags). I make the final call. The full steps are in "Finishing a Feature" on
+  work machines.
+
 ## Citing Sources in Docs
 
 - When writing a doc of any kind (design docs, specs, READMEs, CLAUDE.md, AGENTS.md, skills, reports),
