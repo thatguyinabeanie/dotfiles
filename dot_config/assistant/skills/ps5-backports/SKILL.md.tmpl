@@ -147,22 +147,29 @@ install the overlay as in workflow C. Expect fakelib/SDK-rename friction
 
 ## GTA 6 specific (PPSA38500)
 
-Research summary 12/16/2026, also in the brain note:
+Researched 12/16/2026, corrected 12/18/2026 from kstuff-ng issue #20. Also in the brain note.
 
 - Official build needs FW 14.22+; the jailbreak ceiling is 13.60, so the
   official build can never run here.
-- The scene FPKG (v01.002.001, 216.5 GB) reportedly carries a lowered
-  floor (min 12.00) and reportedly runs on 12.00 to 13.60 without a
-  backport. Backports are reported necessary only below the floor (11.40
-  testers needed one; 12.60 confirmed running with kstuff-lite 1.11).
+- The scene FPKG (v01.002.001, 216.5 GB) declares min FW 12.00. It is
+  most-tested on 13.60 (releaser tested a Slim on 13.60 with
+  kstuff-dr-1.15-test2 plus ShadowMountPlus). 13.60 is the smoothest path.
+- **12.20 needs a backport.** The PS5 Pro 12.20 crash (SIGBUS at RIP
+  `0x1087bf2`) is kstuff-ng issue #20; the reporter said the fix was a
+  PPSA38500 backport with an FPKG. Overlay goes in
+  `/data/homebrew/backports/PPSA38500/` for ShadowMountPlus.
+- On 13.60 a known bug hangs closing the game for ~40 s and ends in
+  CE-108255-1. Fix with the VI-Patch "close game fix" plugin or a
+  statically patched FPKG.
 - FPKGs must be installed on internal storage. Mount-based routes
   (ShadowMount+/Kraken) break texture streaming on old firmware.
 - Sensitive to the exact kstuff build: "stuck at Please wait..." is the
-  known failure. Reports name kstuff 1.15-dr-test3 and kstuff-lite 1.11
-  working; kstuff-ng (bundled in nexHEN) is reported failing by some and
-  is unproven for this title on this console.
-- State on the home Mac: `~/Downloads/gta6-PPSA38500-v01.002.001.pkg`
-  (216,513,692,961 bytes). Upload only when the user asks.
+  known failure. Builds: 12.xx uses `kstuff-1.15-dr-test6`; 13.xx uses
+  `kstuff-1.15-dr-test3-stable`; `kstuff-ng` v1.05 (12/16/2026) supports
+  FPKG 1.00 to 13.60 and recommends loading kstuff-ng before
+  ShadowMountPlus. On this console dr-test3 is unstable on 12.20.
+- State on the home Mac: all GTA 6 files were deleted 12/18/2026. No pkg
+  copy remains; re-download only when the user asks.
 
 ## Verification
 
