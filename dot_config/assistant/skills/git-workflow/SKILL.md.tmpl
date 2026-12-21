@@ -44,4 +44,7 @@
   build), comments on the PR, and assigns a repeat failure to me. Decided December 17, 2026. A flaky
   test that fails always gets the label, even when the fix is already on `main`. When the fix is on `main`,
   also merge `main` into the branch with a plain push, even if that dismisses an approval (December 21, 2026).
+- Merge conflicts on a PR I author are fixed, not reported (December 21, 2026): merge `main` into the
+  branch with a plain push, resolve both sides, and watch CI. Fix my own layers of a stack; if the
+  conflict comes from a teammate's base PR, name it as a blocker and leave their branch alone.
 {{- end }}

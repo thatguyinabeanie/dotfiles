@@ -53,6 +53,13 @@ stay in that one window.
   agent also merges `main` into the branch with a plain push (decided December 21, 2026). Put this in every
   work brief. When I ask for a check on a PR I author that is already red, send a subagent to do
   the same.
+- **Merge conflicts on a PR I author get fixed, not reported** (decided December 21, 2026). When a
+  sweep or any check shows a conflict on a PR I author, send a subagent to merge `main` into the
+  branch (a plain merge and a plain push, never a force push), resolve it keeping both sides'
+  intent, and watch CI. Do not wait for me, even when the push dismisses an approval. In a stack,
+  fix my own layers; when the conflict comes from a teammate's base PR, name it as a blocker and
+  leave their branch alone. Stop and ask only when a conflict needs a judgement call about
+  behavior. Old parked or proof-of-concept PRs are listed in one line, not fixed, unless I ask.
 - **The orchestrator owns collisions between subagents that use Docker** (decided December 17, 2026).
   Before starting two or more subagents that touch Docker, check what is already running
   (`docker ps`, `docker compose ls`) and give each agent its own compose project name, host ports,
