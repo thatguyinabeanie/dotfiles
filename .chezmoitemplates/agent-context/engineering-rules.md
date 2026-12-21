@@ -13,6 +13,10 @@ AGENTS.md; the repo's file wins where they differ.
   duplicate what CI already does.
 - Exceptions: a single focused spec while debugging a specific failure, and generator runs a repo
   rule prescribes (for example snapshot regeneration). Those are not verification.
+- The `post-edit-checks` PostToolUse hook (`~/.claude/hooks/post-edit-checks.sh`, decided
+  December 21, 2026) runs automatically after each edit: popsicle Jest tests related to the edited file
+  (`jest --findRelatedTests`, no DB) and rubocop on edited console files. Fix what it reports. It
+  never runs rspec; console specs stay CI-only because they need the Docker database.
 - Still write the tests. CI runs them.
 
 ### Push early so CI starts
