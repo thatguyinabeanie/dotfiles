@@ -25,7 +25,9 @@
 ## CI
 
 {{ if eq .WORK_ENVIRONMENT true -}}
-- Prefer letting CI run lint/tests in the cloud over re-running them locally every time. After
+- Prefer letting CI run lint/tests in the cloud over re-running them locally every time. The one
+  automatic local check is the `post-edit-checks` hook (popsicle related Jest tests, console
+  rubocop on the edited file); fix what it reports before pushing. After
   pushing,{{ else -}}
 - Run your own tests locally before pushing. After
   pushing,{{ end }} check CI status periodically instead of blocking synchronously on it, and use the
