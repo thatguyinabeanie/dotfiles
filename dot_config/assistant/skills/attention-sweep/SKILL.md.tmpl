@@ -65,6 +65,13 @@ Start all of these in ONE message so they run in parallel:
 
 **a. Jira, one Bash call:** `jira-inbox` (read-only, zero tokens, uses the Atlassian CLI `acli`). It prints `KEY | status | in-sprint yes/no | summary` per ticket and a counts line; "in-sprint" is the "in open sprint" signal used in step 4a. If it exits nonzero (stderr says why), fall back to one read-only Haiku subagent (`model: haiku`, name it `[Haiku] attention-sweep jira`) that runs the same two JQL searches through the Atlassian MCP (`getAccessibleAtlassianResources` first, never hardcode the site) and returns the same compact table. Source of the JQL: `~/.local/bin/jira-inbox`.
 
+**a2. Jira reconcile (every sweep, decided December 21, 2026).** After `jira-inbox`, compare each of my in-sprint tickets' status with the live state of its PRs and deploys, and propose the ticket changes that are due as ONE batched yes. Never transition or comment on a ticket without my yes. How to decide:
+- Find each ticket's PRs with `gh search prs "<KEY>" --owner <org>` and read their state (open, draft, merged).
+- **In Progress to Code Review:** a non-draft PR for the ticket is open and review is requested.
+- **Code Review to Owner Review:** every PR for the ticket is merged and a successful production deploy of `main` came after the last merge (check `#notifications-prod`, step 1e). Say how an owner reviewer exercises it; if nothing a user can reach calls the new code yet (the model before its API, for example), recommend leaving it until the ticket that adds the caller lands.
+- **Status ahead of the PRs:** a ticket in Code Review or later whose PRs are still open or draft, or a ticket In Progress with no open PR and no recent push, is flagged as out of step.
+- Report each as: ticket link and plain description, current status, proposed status, the evidence (PR numbers, merge time, deploy), and a confidence level. Pending decisions about Jira go in the overview under "Jira changes".
+
 To read recent comments on one ticket, use `acli jira workitem comment list --key <KEY> --order=-created --limit 3 --json`. It returns author and body but no dates (about 3.5 KB for 4 comments); the table view is about 21 KB, so use `--json`. `acli confluence` has no search, so Confluence stays on the MCP.
 
 **b. PRs, three parallel Bash calls** (read-only, about 17 seconds for `mine`):
