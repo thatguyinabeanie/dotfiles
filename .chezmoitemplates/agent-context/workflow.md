@@ -48,7 +48,8 @@ stay in that one window.
   script that reads the branch's latest CircleCI pipeline and files or updates Jira tickets for
   failing tests only, comments on the PR, and assigns a test that keeps failing to me. Lint,
   typecheck and build failures get no ticket. Add the label once per PR, after the failing
-  pipeline finishes, because adding it again inflates the failure counts. Put this in every
+  pipeline finishes, because adding it again inflates the failure counts. A flaky test that fails
+  always gets the label, even when the fix is already on `main` (decided December 21, 2026). Put this in every
   work brief. When I ask for a check on a PR I author that is already red, send a subagent to do
   the same.
 - **The orchestrator owns collisions between subagents that use Docker** (decided December 17, 2026).
