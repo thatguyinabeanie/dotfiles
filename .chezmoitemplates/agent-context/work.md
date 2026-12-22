@@ -58,23 +58,21 @@ merged and deployed but could not be owner reviewed until a later ticket wired i
 ## Finishing a Feature
 
 When you implemented a feature or any PR I author (not when reviewing someone else's work), it is
-not complete until these steps are done, in order. Decided December 17, 2026:
+not complete until these steps are done, in order. Decided December 17, 2026; steps 2-3 changed
+December 22, 2026 to follow pstack:
 
-1. **Open a PR.** Push the branch and open a pull request with the changes (load `git-workflow`
-   and `github-prs`). This rule counts as my go-ahead to push and open the PR, unless the repo's
-   own instructions forbid committing without asking; then ask me first.
-2. **Pick the review effort.** Choose `medium`, `high`, or `xhigh` from the size and risk of the
-   change. Almost never use `low` or `max`. If you think one of those is warranted, ask me before
-   starting the review, and say why.
-3. **Spawn a zero-context reviewer.** Start a fresh subagent (not a fork) and set its effort to
-   the level you picked. Give it only the PR number or URL, the repo, and the Jira ticket key. If
-   there is no ticket, give it the feature's goal as I stated it, in one or two sentences. Do not
-   pass your reasoning, summaries, or opinions about the change, so its read is not anchored on
-   yours. Ask it to follow the Code Review rules below and return its findings with file and line
-   for each; it does not post anything itself.
+1. **Open a PR.** Push the branch and open a pull request with the changes, ready for review
+   (load `git-workflow` and `github-prs`). This rule counts as my go-ahead to push and open the
+   PR, unless the repo's own instructions forbid committing without asking; then ask me first.
+2. **The lead reviews the diff.** The lead agent reviews every subagent's diff itself and writes
+   its own summary (pstack `SKILL.md:100`), against the Jira ticket and the Code Review rules
+   below, with file and line for each finding.
+3. **Interrogate when contested or risky.** Run `/pstack:interrogate` when the design is contested
+   (pstack `playbooks/feature.md:16`) or the change is risky (my addition: security, data, auth,
+   migrations, wide blast radius). Its reviewers do not post anything.
 4. **Triage the findings, with an opinion on each.** Sort every finding into one of these:
    - **Fix now:** every real bug, plus anything small that is in the ticket's scope. A fix
-     subagent does it on the PR branch, and the reviewer (or a fresh one) checks the fix.
+     subagent does it on the PR branch, and the lead reviews the fix diff.
    - **Follow-up PR:** in scope for the ticket but not needed for this PR to be correct.
    - **Follow-up Jira ticket:** its own separate scope. Draft the ticket; don't create it
      without my yes.
@@ -83,14 +81,14 @@ not complete until these steps are done, in order. Decided December 17, 2026:
    path that no user reaches yet can take a follow-up more easily than a live one). I make the
    final call, so surface the triage with your recommendation; fixing real bugs does not wait.
 5. **Only then ask for review.** Never request a human or Copilot review on a PR I author until
-   the local review has run and its real bugs are fixed.
-6. **Report back.** Give me the PR link, the effort level and why, what was fixed, and the
+   the lead review (and interrogate, when it ran) is done and its real bugs are fixed.
+6. **Report back.** Give me the PR link, whether interrogate ran and why, what was fixed, and the
    triage table for the rest (finding, recommendation, why). Post findings to GitHub only if I
    ask; then batch them into one pending review per the `github-prs` skill.
 
 ## Code Review
 
-- These rules also apply to the reviewer subagent in Finishing a Feature.
+- These rules also apply to the lead review and any interrogate reviewers in Finishing a Feature.
 - Before reviewing a PR, read its Jira ticket to learn what the change is meant to do. Look for
   the ticket key in this order, and check every place before deciding there is none:
   1. the branch name

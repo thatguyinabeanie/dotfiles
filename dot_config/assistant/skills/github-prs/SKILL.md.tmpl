@@ -26,13 +26,26 @@
 - When the AI agent did most of the implementation, apply the label `> 90% ai generated`
   (`gh pr create --label "> 90% ai generated"`). If the repo has no such label, tell me instead
   of creating it.
+- Title: keep the Jira key, `[CIVIS-NNNNN] Subject`. Repos run an "Ensure title references Jira
+  ticket" check, so pstack's `type(scope): subject` title does not apply at work (carve-out,
+  December 22, 2026).
 {{ else -}}
 - This is a personal repo: keep the PR lightweight, with no ticket tracker steps and no org
   owner-review steps.
+- Title: `type(scope): subject`, naming a real symbol when one carries the change (pstack
+  `playbooks/opening-a-pr.md:7`).
 {{ end -}}
-- Write PR descriptions with clean hierarchical structure (headings, bullet points) instead of
-  heavy paragraph prose. Use emoji to label/categorize sections, for example 🐛 for a bug fix,
-  ✨ for a feature, ⚠️ for a breaking change.
+- Open the PR ready for review, never as a draft (`gh pr create` without `--draft`; pstack
+  `worker.md:8`).
+- Body (pstack `playbooks/opening-a-pr.md:7`, `worker.md:10`, adopted December 22, 2026): a
+  one-minute briefing under 40 lines with these `##` headings in this order, dropping empty ones:
+  `## Why`, `## What changed`, `## Scope`, `## Tradeoffs` (only rejected alternatives a reviewer
+  would otherwise ask about), `## Blast Radius`, `## Verification`. Keep the heading names
+  verbatim. Put long evidence logs and tables in a PR comment or file and link them. End with the
+  attribution line.
+- Inside those sections, use bullet points rather than heavy paragraph prose. Emoji may label
+  bullets, for example 🐛 for a bug fix, ✨ for a feature, ⚠️ for a breaking change, but not the
+  headings.
 - If the repo's PR template uses `>` blockquotes, those are the template's own instructional
   notes, not a formatting style to carry into the filled-in content.
 

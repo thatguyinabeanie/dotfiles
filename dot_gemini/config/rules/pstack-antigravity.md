@@ -1,13 +1,21 @@
 ---
 trigger: model_decision
-description: "Apply whenever running /pstack:poteto-mode, any pstack:* skill, a pstack playbook, or spawning poteto-agent. Maps Cursor tool, model, and path names in pstack to Antigravity CLI equivalents."
+description: "Apply whenever running /pstack:poteto-mode, any pstack:* skill, a pstack playbook, or
+spawning poteto-agent. Maps Cursor tool, model, and path names in pstack to Antigravity CLI
+equivalents."
 ---
 
 # pstack in Antigravity
 
-pstack skills use Cursor names (and reference `docs/harness/claude-code.md` for Claude Code). In Antigravity, map each Cursor name in a pstack skill with the tables below. `<pstack>` means `~/.gemini/config/plugins/pstack`. If a Cursor field has no row, drop it and say so. Never pass a field or value the tool schema rejects.
+pstack skills use Cursor names (and reference `docs/harness/claude-code.md` for Claude Code). In
+Antigravity, map each Cursor name in a pstack skill with the tables below. `<pstack>` means
+`~/.gemini/config/plugins/pstack`. If a Cursor field has no row, drop it and say so. Never pass a
+field or value the tool schema rejects.
 
-User rules in `~/source/AGENTS.md` (`# pstack Precedence`) and `~/.gemini/AGENTS.md` override pstack's Autonomy, reply style, and `worker.md` rules. Check `~/.gemini/config/skills/ops-playbooks/SKILL.md` before using a bundled playbook when a task matches.
+Where pstack and the user's rules overlap, pstack wins, except the carve-outs listed in
+`~/source/AGENTS.md` (`# pstack Precedence`, decided December 22, 2026) and `~/.gemini/AGENTS.md`.
+Check `~/.gemini/config/skills/ops-playbooks/SKILL.md` before using a bundled playbook when a task
+matches.
 
 ## Tools
 
@@ -39,7 +47,8 @@ User rules in `~/source/AGENTS.md` (`# pstack Precedence`) and `~/.gemini/AGENTS
 
 ## Models
 
-Antigravity's `invoke_subagent` accepts only `inherit`, `flash_lite`, `flash`, or `pro`. Never pass raw Cursor slugs (`claude-*`, `gemini-4-*`).
+Antigravity's `invoke_subagent` accepts only `inherit`, `flash_lite`, `flash`, or `pro`. Never pass
+raw Cursor slugs (`claude-*`, `gemini-4-*`).
 
 | Cursor / pstack slug or role | Antigravity `Model` |
 | --- | --- |
@@ -50,11 +59,18 @@ Antigravity's `invoke_subagent` accepts only `inherit`, `flash_lite`, `flash`, o
 
 ## setup-pstack
 
-Antigravity's per-role pstack model configuration lives at `~/.gemini/config/rules/pstack-models.md`, managed by chezmoi at `~/.local/share/chezmoi/dot_gemini/config/rules/pstack-models.md`.
+Antigravity's per-role pstack model configuration lives at
+`~/.gemini/config/rules/pstack-models.md`, managed by chezmoi at
+`~/.local/share/chezmoi/dot_gemini/config/rules/pstack-models.md`.
 
-- **Detect:** Available `invoke_subagent` `Model` tiers are `inherit`, `flash_lite`, `flash`, and `pro` (no separate effort parameter; the tier itself is the budget lever).
-- **Read:** Read `~/.gemini/config/rules/pstack-models.md` before running `/pstack:poteto-mode`, `arena`, `swarm`, or `interrogate` so its per-role lines override the skill defaults.
-- **Write via chezmoi:** Never edit `~/.gemini/config/rules/pstack-models.md` directly. Edit `~/.local/share/chezmoi/dot_gemini/config/rules/pstack-models.md` (preserving YAML frontmatter with a valid `trigger`), validate with `chezmoi apply --dry-run`, and deploy via `chezmoi apply ~/.gemini/config/rules/pstack-models.md`.
+- **Detect:** Available `invoke_subagent` `Model` tiers are `inherit`, `flash_lite`, `flash`, and
+  `pro` (no separate effort parameter; the tier itself is the budget lever).
+- **Read:** Read `~/.gemini/config/rules/pstack-models.md` before running `/pstack:poteto-mode`,
+  `arena`, `swarm`, or `interrogate` so its per-role lines override the skill defaults.
+- **Write via chezmoi:** Never edit `~/.gemini/config/rules/pstack-models.md` directly. Edit
+  `~/.local/share/chezmoi/dot_gemini/config/rules/pstack-models.md` (preserving YAML frontmatter
+  with a valid `trigger`), validate with `chezmoi apply --dry-run`, and deploy via `chezmoi apply
+  ~/.gemini/config/rules/pstack-models.md`.
 
 ## Paths
 
@@ -68,4 +84,6 @@ Antigravity's per-role pstack model configuration lives at `~/.gemini/config/rul
 
 ## Cursor-only features
 
-Antigravity has no Cursor Automations, Bugbot automation, Cursor cloud agent dashboard, or built-in PR tool. When a step needs one, note `Skipped in Antigravity: <step>. <reason>.` and continue to the next step. For GitHub PRs, use `gh` CLI as usual (not a skip).
+Antigravity has no Cursor Automations, Bugbot automation, Cursor cloud agent dashboard, or built-in
+PR tool. When a step needs one, note `Skipped in Antigravity: <step>. <reason>.` and continue to the
+next step. For GitHub PRs, use `gh` CLI as usual (not a skip).

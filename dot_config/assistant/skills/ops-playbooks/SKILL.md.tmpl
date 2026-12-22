@@ -29,14 +29,93 @@ todo list verbatim, and finish with its `Proof` step before replying.
 
 ## Rules
 
-{{ if eq .WORK_ENVIRONMENT true -}}
-- The user's rules in `~/source/AGENTS.md` win over any pstack Autonomy text. Never post, message,
-  comment, send email, or move a ticket without asking first.
-{{- else -}}
-- `~/source/AGENTS.md` says where pstack wins and where the user's rules win. Routine project posting
-  (for example PR descriptions and comments on the user's own repos) proceeds. Messages, emails or
-  posts to other people still get a confirmation first.
+- Where pstack and the user's rules overlap, pstack wins, except the carve-outs in
+  `~/source/AGENTS.md` (`# pstack Precedence`, decided 12/22/2026).
+{{- if eq .WORK_ENVIRONMENT true }} Never post, message, comment, send
+  email, or move a ticket without asking first.
+{{- else }} Routine project posting (for example PR
+  descriptions and comments on the user's own repos) proceeds. Messages, emails or posts to other
+  people still get a confirmation first.
 {{- end }}
 - A playbook step marked `skip: <reason>` is skipped, and the reply states the reason.
 - The Obsidian runbook stays the source of truth. If a playbook and its runbook disagree,
   follow the runbook and tell the user.
+
+## Subagent brief template
+
+Decided 12/22/2026. Every subagent brief follows pstack's five-part prompt shape (pstack 0.15.51
+`docs/guide/02-poteto-mode.md:40-59`), then ends with the carve-outs block below. This replaces
+any step-by-step brief. The tmux `brief-render` flow in `playbooks/render-and-spawn-worker.md` is
+only for a separate pane the user asks for.
+
+Three rules for the orchestrator writing the brief (`docs/guide/10-recipes-and-pitfalls.md:165-177`):
+
+- Do not list pstack skills or steps. poteto-mode's playbooks sequence them. Name a skill only to
+  override a default (for example "run `/pstack:interrogate` before shipping").
+- Steer drift with principle names, for example "prove it works" or "subtract before you add",
+  rather than step lists.
+- Ask for an evidence label (measured, inferred, or guess) on every claim in the report.
+
+```text
+Read {{ .chezmoi.homeDir }}/.claude/plugins/cache/cursor-plugins/pstack/0.15.51/skills/poteto-mode/worker.md before anything else.
+Run this through /pstack:poteto-mode and its matching playbook.
+
+Goal: <what is wrong or what is wanted, in plain words>
+Done check: <something that passes or fails: a command, CI green on the exact HEAD, a stored value. Never a duration.>
+Proof to show: <real command output, a screenshot or video, a before-and-after number>
+What we already know: <symptoms, repro, log lines, links, file paths, ticket key. No theory of the cause unless the user gave one.>
+Real constraints: <for example repro first, zero behavior change, own worktree at <abs path>, Docker project name and ports>
+
+<carve-outs block, verbatim>
+```
+
+Example (made-up bug):
+
+```text
+Read {{ .chezmoi.homeDir }}/.claude/plugins/cache/cursor-plugins/pstack/0.15.51/skills/poteto-mode/worker.md before anything else.
+Run this through /pstack:poteto-mode and its matching playbook.
+
+Goal: the CSV export on the reports page drops its last row since yesterday's deploy.
+Done check: the 60k-row fixture exports all 60,000 rows, and CI is green on the exact HEAD you report.
+Proof to show: row counts before and after the fix, and the CI run link for that HEAD.
+What we already know: ticket PROJ-123 (placeholder). Failing CircleCI job 4812. Repro: export the "Q3 donors" fixture and count lines.
+Real constraints: repro first, through a failing test. Zero behavior change outside the export. Work only in the worktree at <abs path>.
+
+<carve-outs block, verbatim>
+```
+
+## Carve-outs block for every subagent brief
+
+pstack's `worker.md:1` lets a kickoff override its rules only "in so many words". Paste this block,
+as is, at the end of every worker or subagent kickoff.
+
+```text
+Overrides to pstack worker.md (the operator's carve-outs, stated in so many words):
+- Your first report line is the real output of `pwd` and `git branch --show-current`.
+- SendMessage a one-line status to the main session at each milestone (started, PR opened, CI
+  result, done or blocked). The operator cannot see you.
+- Label every claim in your report as measured, inferred, or guess.
+- Shell commands: name the program literally (no variable, `$(...)` or eval as the program), set
+  env vars as literal prefixes, write files with the file tools (no heredocs), and never print an
+  environment variable's value.
+- worker.md:7 is overridden for outward actions: never post, comment, review, message, email, or
+  move a ticket. Pushing your own branch and opening your own PR is allowed. Everything else
+  outward goes to the orchestrator, who asks the operator first.
+- Never force push. Never rebase a shared branch. On a merge conflict, report the branch that
+  needs updating and stop.
+{{- if eq .WORK_ENVIRONMENT true }}
+- worker.md:9 is overridden: the PR title is `[CIVIS-NNNNN] Subject` with the Jira key. Keep the
+  worker.md:10 body headings, then end the body with the attribution line.
+- Add the `> 90% ai generated` label when you wrote most of the change.
+- Part of the bar (worker.md:5): CI green on your head. For a failing test outside your change
+  (flake, or already red on main or a base PR), add the repo's ticket build label once after the
+  pipeline finishes (`Ticket Build` in console, `ticket build` in popsicle). If a flaky test's
+  fix is already on main, merge main in with a plain push.
+- Do not run test suites locally (no rspec, jest sweep, or e2e). Lint and typecheck the files you
+  touched.
+- Specs and plans keep a Jira "Owner review" section, and each ticket's last task ends with an
+  owner review step.
+- Any GitHub or Jira text you draft ends with "🤖 Generated with Claude Code".
+{{- end }}
+- Org security policy, home directory, brain, and chezmoi rules apply unchanged.
+```

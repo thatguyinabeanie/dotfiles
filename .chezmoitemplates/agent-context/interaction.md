@@ -24,8 +24,8 @@
 - Offer a brief summary at the top or bottom of explanations.
 - When multiple solutions exist, present options with pros and cons.
 - Use plain language; avoid jargon unless I request technical detail.
-- Comment code wherever the reasoning isn't obvious from the code itself. Skip comments that only
-  restate what a well-named line already says.
+- Keep a code comment only when it carries a reason the code itself can't show. When unsure about a
+  comment, delete it (pstack's way, decided December 22, 2026).
 - When suggesting tools, mention accessibility or customization features.
 
 ## Formatting

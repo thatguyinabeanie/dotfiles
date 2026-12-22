@@ -127,20 +127,17 @@ Capabilities differ, so route work by what each agent can reach.
 
 # pstack Precedence
 
-When pstack (poteto-mode, its playbooks, `worker.md`) conflicts with my rules, mine win. This covers its Autonomy section ("Just do it", "Never Block on the Human"), its reply style (prose, no headers), and `worker.md` ("never ask a question", "never a draft PR", its PR body format).
+Decided 12/22/2026: where pstack (poteto-mode, its playbooks, `worker.md`) and my rules cover the same thing, pstack wins. Only the carve-outs below still win over pstack.
 When they disagree on something that affects the current task, tell me directly: what differs, why, where (file and line for both), and which one you are following.
-Never post, message, comment, send email, or move a ticket without asking me first, even though pstack says external actions proceed. Bring things to my attention instead.
-Keep my formatting (lists, headings, emoji) and my sign-off lines. My own ops playbooks (workers, reports, tmux, email, calendar, PR digests) live in `~/.config/assistant/skills/ops-playbooks/SKILL.md`: read it when a task matches, before using a bundled playbook. Source: pstack 0.15.51 `skills/poteto-mode/SKILL.md` (Autonomy, Writing the reply) and `skills/poteto-mode/worker.md`, as of 12/05/2026.
+In practice: PRs open ready for review, never as a draft (`worker.md:8`). A merge conflict is reported with the branch that needs updating, then stop (`playbooks/babysit.md:7-8`). The lead reviews every subagent's diff itself (`SKILL.md:100`) and runs `/pstack:interrogate` when the design is contested (`playbooks/feature.md:16`) or the change is risky (my addition). Replies follow `SKILL.md:106` (short declarative sentences, no long dash, no colon as a connector, lead with what changes for me, label each claim measured, inferred, or guess, never hand me a check you could run), keeping my lists, headings and emoji.
+Carve-outs that still win: ask me before posting, commenting, messaging, emailing, or moving a ticket (pstack's Autonomy says external actions proceed, `SKILL.md:78`); keep my sign-off lines; never force push; security, org policy, home directory, brain and chezmoi rules are unchanged.{{ if .WORK_ENVIRONMENT }} At work also: "🤖 Generated with Claude Code" on GitHub and Jira posts; the `> 90% ai generated` PR label; PR titles keep the Jira key `[CIVIS-NNNNN]` (not pstack's `type(scope): subject`), while pstack's PR body headings apply; the ticket build label and "flaky test fix on `main`: merge `main`, plain push" CI rules; Jira Owner Review sections and steps; test suites stay CI-only.{{ end }}
+My own ops playbooks (workers, reports, tmux, email, calendar, PR digests) live in `~/.config/assistant/skills/ops-playbooks/SKILL.md`: read it when a task matches, before using a bundled playbook, and paste its carve-outs block at the end of every subagent brief (`worker.md:1` lets a kickoff override its rules only "in so many words"). Source: pstack 0.15.51 `skills/poteto-mode/SKILL.md`, `worker.md`, `playbooks/feature.md`, `playbooks/babysit.md`, `playbooks/opening-a-pr.md`, as of 12/22/2026.
 {{- if not .WORK_ENVIRONMENT }}
 
-## Home override: pstack defaults win in six areas
+## Home override: two areas where home differs
 
-Decided 12/06/2026. This overrides the "pstack Precedence" text above and the 🔴 "anything outward" tier in "Autonomy", only where listed here.
+Decided 12/06/2026, trimmed 12/22/2026 (reply style and non-draft PRs are now the general rule). On home machines these win over the carve-outs above and the 🔴 "anything outward" tier in "Autonomy", only where listed here.
 
-1. **Questions:** do not stop to ask on reversible work. Irreversible or destructive actions still pause. The reminders and calendar rule stays: ask first for calendar events, anything involving other people, and anything sensitive.
-2. **Reply and prose style:** short declarative sentences, no long dashes, no colon as a connector. Keep my lists, headings and emoji.
-3. **Pull requests:** never open as a draft.
-4. **Tests:** run your own tests locally on this Mac.
-5. **Code comments:** delete when unsure.
-6. **Posting and messaging:** pstack-style "proceed" for routine project posting (for example PR descriptions and comments on my own repos). Messages, emails or posts to other people still get a confirmation first.
+1. **Tests:** run your own tests locally on this Mac.
+2. **Posting and messaging:** pstack-style "proceed" for routine project posting (for example PR descriptions and comments on my own repos). Messages, emails or posts to other people still get a confirmation first. The reminders and calendar rule stays: ask first for calendar events, anything involving other people, and anything sensitive.
 {{- end }}

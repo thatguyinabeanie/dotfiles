@@ -23,8 +23,9 @@ AGENTS.md; the repo's file wins where they differ.
 
 - Push right after each commit or small batch. Hold a push only when you are waiting on the
   result of the CI run already in flight.
-- Open a draft PR as soon as a branch has its first pushed commit, and keep its description
-  current as the branch grows. Mark it ready only when I ask.
+- Open a PR as soon as a branch has its first pushed commit, ready for review and never as a
+  draft (pstack `worker.md:8`, decided December 22, 2026), and keep its description current as
+  the branch grows.
 - In stacked work, push each layer's fix as it lands instead of batching fixes into one restack.
 
 ### Keep the dotfiles repo clean (every agent)
@@ -40,7 +41,7 @@ subagents, and workers), and it is my standing approval to commit and push there
 - Stage explicit paths only, never `git add -A`: the tree often holds another session's
   in-progress work. Leave changes you did not make alone, and list them for me instead.
 - Commit straight to `main` and push it. Do not open a PR or a feature branch for this repo.
-  This applies only to the chezmoi dotfiles repo; every other repo keeps the branch and draft-PR
+  This applies only to the chezmoi dotfiles repo; every other repo keeps the branch and PR
   rules above. Never force push: GitHub rejects it on `main` (ruleset `da-rules`), so a rejected
   push means pull and rebase your own commits, not force.
 - One committer at a time. When you orchestrate subagents, you make the commits and they do not.

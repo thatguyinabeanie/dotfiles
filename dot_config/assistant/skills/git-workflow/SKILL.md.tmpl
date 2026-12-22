@@ -8,11 +8,12 @@
   and direct, no fluff, explaining why not just what.
 - Push less often than you commit, but still somewhat regularly. Don't let a branch sit
   unpushed for an entire task. When I ask for work (orchestrator and subagents alike), push after
-  each meaningful chunk so the draft PR stays current. Why: on December 17, 2026 the user said an
-  early draft PR plus regular commits and pushes lets them watch the work happen without
+  each meaningful chunk so the PR stays current. Why: on December 17, 2026 the user said an
+  early PR plus regular commits and pushes lets them watch the work happen without
   interrupting the agents.
 - Open a PR early, as soon as a branch exists remotely and there's something to review, if one
-  doesn't already exist. {{ if eq .WORK_ENVIRONMENT true }}Draft/WIP PRs are fine.{{ else }}Never open it as a draft.{{ end }} Use the `github-prs` skill for the PR itself.
+  doesn't already exist. Open it ready for review, never as a draft (pstack `worker.md:8`,
+  decided December 22, 2026). Use the `github-prs` skill for the PR itself.
 - After every push to a PR branch, open the pushed change where I can see it: the Claude Desktop
   built-in browser pane first (`mcp__Claude_Browser__navigate` or `preview_start` with the URL), at
   `https://github.com/<owner>/<repo>/pull/<n>/commits/<new head sha>` for one new commit, or `.../pull/<n>/files`
@@ -46,7 +47,7 @@
   build), comments on the PR, and assigns a repeat failure to me. Decided December 17, 2026. A flaky
   test that fails always gets the label, even when the fix is already on `main`. When the fix is on `main`,
   also merge `main` into the branch with a plain push, even if that dismisses an approval (December 21, 2026).
-- Merge conflicts on a PR I author are fixed, not reported (December 21, 2026): merge `main` into the
-  branch with a plain push, resolve both sides, and watch CI. Fix my own layers of a stack; if the
-  conflict comes from a teammate's base PR, name it as a blocker and leave their branch alone.
+- Merge conflicts are reported, not resolved (December 22, 2026, following pstack
+  `playbooks/babysit.md:7-8`): name the branch that needs updating and stop. Do not merge `main`
+  in to resolve a conflict. Never rebase a PR branch or force push.
 {{- end }}

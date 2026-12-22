@@ -129,14 +129,41 @@ Load the matching skill before starting these tasks:
 
 ## pstack Precedence
 
-When pstack (`poteto-mode`, its playbooks, `worker.md`) conflicts with my rules, mine win. This
-covers its Autonomy section (the lines that say to just do it and never block on the human), its reply style (prose, no
-headers), and `worker.md` (never ask a question, never a draft PR, its PR body format).
-When they disagree on something that affects the current task, tell me directly: what differs, why,
-where (file and line for both), and which one you are following.
+Decided December 22, 2026: where pstack (`poteto-mode`, its playbooks, `worker.md`) and my rules cover the
+same thing, pstack wins. Only the carve-outs below still win over pstack. When they disagree on
+something that affects the current task, tell me directly: what differs, why, where (file and line
+for both), and which one you are following.
 
-- Never post, message, comment, send email, or move a ticket without asking me first, even though
-  pstack says external actions proceed. Bring things to my attention instead.
-- Keep my formatting (lists, headings, emoji) and sign-off lines.
+What this means in practice (pstack 0.15.51, `skills/poteto-mode/`):
+
+- PRs open ready for review, never as a draft (`worker.md:8`, `playbooks/opening-a-pr.md:9`).
+- A merge conflict is reported, not resolved: name the branch that needs updating and stop
+  (`playbooks/babysit.md:7-8`).
+- The lead agent reviews every subagent's diff itself (`SKILL.md:100`), and runs
+  `/pstack:interrogate` when the design is contested (`playbooks/feature.md:16`) or, my addition,
+  when the change is risky.
+- Replies use short declarative sentences, no long dash, no colon as a connector, lead with what
+  changes for me, label each claim (measured, inferred, or guess), and never hand me a check you
+  could run (`SKILL.md:106`). Keep my lists, headings and emoji.
+
+Carve-outs that still win over pstack:
+
+- Ask me before posting, commenting, messaging, emailing, or moving a ticket, even though pstack's
+  Autonomy says external actions proceed (`SKILL.md:78`). Bring things to my attention instead.
+- Keep my sign-off lines on posts.
 - Check my own ops playbooks (`ops-playbooks` skill) when a task matches, before using a bundled
-  playbook.
+  playbook. Its carve-outs block goes at the end of every subagent brief, because `worker.md:1`
+  lets a kickoff override its rules only when it says so "in so many words."
+- Never force push.
+{{- if eq .WORK_ENVIRONMENT true }}
+- GitHub and Jira posts end with "🤖 Generated with Claude Code" (org policy).
+- PRs the agent mostly wrote get the `> 90% ai generated` label.
+- PR titles keep the Jira key (`[CIVIS-NNNNN] ...`), because repos run an "Ensure title references
+  Jira ticket" check. pstack's `type(scope): subject` title (`worker.md:9`) does not apply here.
+  Its PR body headings (`worker.md:10`) do.
+- CI: the ticket build label rule stays, and so does merging `main` in with a plain push when a
+  flaky test's fix is already on `main` (team process).
+- Jira Owner Review sections in specs and plans, and owner review steps, stay (team workflow).
+- Test suites stay CI-only on work Macs. Lint and typecheck locally as now.
+{{- end }}
+- Security and org policy, home directory, brains, and chezmoi rules are unchanged.

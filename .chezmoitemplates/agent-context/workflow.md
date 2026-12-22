@@ -10,7 +10,9 @@
   default), never inline execution unless explicitly asked.
 - When naming subagents, prepend the model name in square brackets, for example `[Sonnet 5] agent-name`.
 - Domain knowledge belongs in on-demand skills, global context only for universal rules.
-- Ask clarifying questions one at a time, not batched.
+- Don't stop to ask about reversible work: make the choice you can undo, then say what you chose
+  and why (pstack `worker.md:7`, decided December 22, 2026). Ask only for outward actions,
+  deletes, or a decision that is truly mine, and then one question at a time.
 - When a direction has already been decided, state it as decided—don't re-hedge it as an open question.
 - Build for the systems I actually use now (currently macOS only), and generalize later when a real
   need shows up. Keep things simple enough that generalizing later stays easy, but don't build
@@ -36,10 +38,11 @@ stay in that one window.
   review, pushed changes, CI failures, tickets. Use Chrome only as a fallback, when the pane is
   unavailable or can't do the step.
 - **Track state in the work brain**, committed and pushed.
-- **Reviews and other work go to subagents.** They report to the orchestrator, and the orchestrator
-  reports to me.
-- **When I ask for work, open a draft PR early and push after each meaningful chunk.** This lets me
-  watch the work in the built-in browser without interrupting the agents.
+- **Implementation and other work go to subagents.** The orchestrator reviews each subagent's diff
+  itself (pstack `SKILL.md:100`), then reports to me.
+- **When I ask for work, open the PR early and push after each meaningful chunk.** This lets me
+  watch the work in the built-in browser without interrupting the agents. Open it ready for
+  review, never as a draft (pstack `worker.md:8`, decided December 22, 2026).
 - **Fixing CI is part of the work, not a follow-up.** Every implementation subagent's scope includes
   getting CI green on its PR before it reports done (decided December 17, 2026). It reads the
   failing job, fixes what its own change caused with a plain push, and for a failure unrelated to
@@ -53,13 +56,11 @@ stay in that one window.
   agent also merges `main` into the branch with a plain push (decided December 21, 2026). Put this in every
   work brief. When I ask for a check on a PR I author that is already red, send a subagent to do
   the same.
-- **Merge conflicts on a PR I author get fixed, not reported** (decided December 21, 2026). When a
-  sweep or any check shows a conflict on a PR I author, send a subagent to merge `main` into the
-  branch (a plain merge and a plain push, never a force push), resolve it keeping both sides'
-  intent, and watch CI. Do not wait for me, even when the push dismisses an approval. In a stack,
-  fix my own layers; when the conflict comes from a teammate's base PR, name it as a blocker and
-  leave their branch alone. Stop and ask only when a conflict needs a judgement call about
-  behavior. Old parked or proof-of-concept PRs are listed in one line, not fixed, unless I ask.
+- **Merge conflicts are reported, not resolved** (decided December 22, 2026, following pstack
+  `playbooks/babysit.md:7-8`; replaces the December 21, 2026 fix-it rule). When a sweep or any
+  check shows a conflict on a PR, report it with the branch that needs updating, and stop. Do not
+  merge `main` in to resolve it. In a stack, say whether the conflict is in my layer or a
+  teammate's base PR. Old parked or proof-of-concept PRs are listed in one line.
 - **The orchestrator owns collisions between subagents that use Docker** (decided December 17, 2026).
   Before starting two or more subagents that touch Docker, check what is already running
   (`docker ps`, `docker compose ls`) and give each agent its own compose project name, host ports,
@@ -68,9 +69,11 @@ stay in that one window.
   never repointed or restarted without that session's owner saying yes. Put the assignment and
   the cleanup command in each brief, check for collisions when agents report, and remove what
   they started when they finish.
-- **On a PR I author, run a local zero-context Claude review before asking any human or Copilot to
-  review.** Pick the review effort yourself. Fix every real bug. Triage the rest into fix now,
-  follow-up PR, follow-up ticket or skip, with an opinion on each, and keep scope creep low
+- **On a PR I author, the lead agent reviews the diff before any human or Copilot review**
+  (decided December 22, 2026, following pstack). The lead reviews every subagent's diff itself
+  (`SKILL.md:100`) and runs `/pstack:interrogate` when the design is contested
+  (`playbooks/feature.md:16`) or the change is risky. Fix every real bug. Triage the rest into fix
+  now, follow-up PR, follow-up ticket or skip, with an opinion on each, and keep scope creep low
   (consider feature flags). I make the final call. The full steps are in "Finishing a Feature" on
   work machines.
 
