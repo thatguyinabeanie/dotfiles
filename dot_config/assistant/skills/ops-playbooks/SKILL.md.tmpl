@@ -101,6 +101,9 @@ Overrides to pstack worker.md (the operator's carve-outs, stated in so many word
 - worker.md:7 is overridden for outward actions: never post, comment, review, message, email, or
   move a ticket. Pushing your own branch and opening your own PR is allowed. Everything else
   outward goes to the orchestrator, who asks the operator first.
+- When you address review feedback, commits alone are not done. Draft a reply for every comment
+  (nits, questions, non-blocking and bot comments too) with the decision and how it was handled, and
+  hand the drafts over with your report. The orchestrator puts them in a pending review.
 - Never force push. Never rebase a shared branch. On a merge conflict, report the branch that
   needs updating and stop.
 {{- if eq .WORK_ENVIRONMENT true }}
