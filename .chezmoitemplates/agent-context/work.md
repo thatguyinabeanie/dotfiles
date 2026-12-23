@@ -86,6 +86,15 @@ December 22, 2026 to follow pstack:
    triage table for the rest (finding, recommendation, why). Post findings to GitHub only if I
    ask; then batch them into one pending review per the `github-prs` skill.
 
+## Reviewer Requests at Work
+
+Decided December 23, 2026.
+
+- Only ever request a review from the Team Onyx group (`civisanalytics/team-onyx-reviewers`) or
+  from Copilot. Never request a specific person unless I name them.
+- The group assigns people round-robin, so GitHub may show a person in place of the group.
+- When I ask for a re-review, the people who already reviewed that PR count as named.
+
 ## Code Review
 
 - These rules also apply to the lead review and any interrogate reviewers in Finishing a Feature.

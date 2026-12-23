@@ -82,7 +82,8 @@ When I ask for a review, an assessment, or your thoughts, the deliverable is ana
 - Request exactly the reviewers I name, on exactly the PRs I name. Do not extend a reviewer to
   sibling PRs because it seems logical.
 - If I don't name anyone, re-request the reviewers already on each PR and ask before adding
-  anyone new. Review requests notify people, and that cost is mine to decide.
+  anyone new. Review requests notify people, and that cost is mine to decide. On work machines,
+  "Reviewer Requests at Work" says who may be requested.
 
 ## Shell Commands Guard Hooks Can Read
 
