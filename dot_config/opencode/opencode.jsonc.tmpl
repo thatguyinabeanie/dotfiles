@@ -31,6 +31,14 @@
       "environment": {
         "JAVA_HOME": "{{ .chezmoi.homeDir }}/.local/share/mise/installs/java/zulu-8.92.0.21"
       }
+    },
+    "obsidian": {
+      "type": "remote",
+      "url": "http://127.0.0.1:27123/mcp",
+      "headers": {
+        "Authorization": "Bearer {env:OBSIDIAN_MCP_TOKEN}"
+      },
+      "oauth": false
     }
   },
 
