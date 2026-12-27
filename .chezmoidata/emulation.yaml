@@ -144,7 +144,8 @@ emulation:
         - scph5501.bin
         - scph5500.bin
         - scph5502.bin
-      note: "North America, Japan or Europe BIOS"
+        - ps1_rom.bin
+      note: "Retail SCPH-5501/5500/5502 dump or PS3 firmware ps1_rom.bin"
     - id: ps2
       system: PlayStation 2
       emulator: ARMSX2
