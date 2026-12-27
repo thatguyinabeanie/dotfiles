@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# 3ds-port-watch: check 3DS Pokémon port repos for new releases/tags.
+# Home-only personal automation. Logs to stdout (launchd captures it).
+set -Eeuo pipefail
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/assistant"
+STATE_FILE="$STATE_DIR/3ds-port-watch.json"
+mkdir -p "$STATE_DIR"
+
+log() { printf '%s 3ds-port-watch: %s\n' "$(date +%Y-%m-%dT%H:%M:%S)" "$*"; }
+
+# repo|label
+REPOS=(
+  "ZallaxDev/emerald-3ds|Emerald 3DS"
+  "NachoGonzalez2001/Pokemon-FireRed-3DS|FireRed 3DS"
+  "GabeSud0/pokeplatinum-3ds|pokeplatinum-3ds (New 3DS)"
+  "estyseesghosts/sinjoh|Sinjoh (Platinum O3DS)"
+  "unowncollectables/Pokemon-Black2-White2-New3ds|B2W2 New 3DS"
+  "eonlynx/emerald-nx|Emerald NX (Switch)"
+)
+
+if ! command -v gh >/dev/null 2>&1; then
+  log "gh not found; skipping"
+  exit 1
+fi
+if ! command -v python3 >/dev/null 2>&1; then
+  log "python3 not found; skipping"
+  exit 1
+fi
+
+# load state
+if [ -f "$STATE_FILE" ]; then
+  STATE=$(cat "$STATE_FILE")
+else
+  STATE='{}'
+fi
+
+new_items=()
+summary=()
+
+for entry in "${REPOS[@]}"; do
+  repo="${entry%%|*}"
+  label="${entry#*|}"
+
+  version=""
+  url="https://github.com/$repo"
+
+  # try latest release
+  if release_json=$(gh release view -R "$repo" --json tagName,url,publishedAt 2>/dev/null); then
+    version=$(printf '%s' "$release_json" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("tagName",""))')
+    url=$(printf '%s' "$release_json" | python3 -c 'import sys,json; d=json.load(sys.stdin); print(d.get("url",""))')
+  fi
+
+  # fallback: latest tag
+  if [ -z "$version" ]; then
+    version=$(gh api "repos/$repo/tags" --jq '.[0].name // empty' 2>/dev/null || true)
+    url="https://github.com/$repo/releases"
+  fi
+
+  # fallback: latest commit
+  if [ -z "$version" ]; then
+    version=$(gh api "repos/$repo/commits" --jq '.[0].sha[:10] // empty' 2>/dev/null || true)
+    url="https://github.com/$repo/commits"
+  fi
+
+  if [ -z "$version" ]; then
+    log "WARN: could not determine version for $repo"
+    continue
+  fi
+
+  old=$(STATE="$STATE" python3 -c "import os,json; s=json.loads(os.environ['STATE']); print(s.get('$repo',''))")
+  if [ -z "$old" ]; then
+    log "seed $label ($repo): $version"
+    summary+=("$label: $version (seeded)")
+  elif [ "$old" != "$version" ]; then
+    log "NEW $label ($repo): $old -> $version ($url)"
+    new_items+=("$label: $old -> $version")
+    summary+=("$label: $old -> $version (NEW)")
+  else
+    log "ok $label ($repo): $version"
+    summary+=("$label: $version")
+  fi
+
+  # update state in memory
+  STATE=$(STATE="$STATE" python3 -c "import os,json,sys; s=json.loads(os.environ['STATE']); s[sys.argv[1]]=sys.argv[2]; print(json.dumps(s,indent=2))" "$repo" "$version")
+done
+
+printf '%s\n' "$STATE" > "$STATE_FILE"
+
+if [ ${#new_items[@]} -gt 0 ]; then
+  msg="3DS port updates: $(IFS='; '; echo "${new_items[*]}")"
+  log "NOTIFY: $msg"
+  # macOS notification (best-effort)
+  osascript -e "display notification \"$(printf '%s' "$msg" | sed 's/"/\\"/g')\" with title \"3DS Port Watch\"" >/dev/null 2>&1 || true
+fi
+
+log "done (${#new_items[@]} new)"

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+{{- if eq .chezmoi.os "darwin" }}
+# Load the 3ds-port-watch LaunchAgent (daily at 10:15 via job-catchup). Reruns when the plist changes.
+# plist hash: {{ include "Library/LaunchAgents/com.user.3ds-port-watch.plist.tmpl" | sha256sum }}
+set -euo pipefail
+
+plist="{{ .chezmoi.homeDir }}/Library/LaunchAgents/com.user.3ds-port-watch.plist"
+tool="{{ .chezmoi.homeDir }}/.local/bin/3ds-port-watch"
+domain="gui/$(id -u)"
+
+# A missing script must not break apply: warn and stop.
+if [ ! -x "$tool" ]; then
+  echo "WARNING: $tool is missing; not loading 3ds-port-watch. Re-run apply." >&2
+  exit 0
+fi
+
+mkdir -p "{{ .chezmoi.homeDir }}/.local/log" "{{ .chezmoi.homeDir }}/.local/state/assistant"
+# bootout first so a changed schedule is picked up; ignore "not loaded".
+launchctl bootout "$domain/com.user.3ds-port-watch" 2>/dev/null || true
+launchctl bootstrap "$domain" "$plist"
+echo "🎮 3ds-port-watch scheduled (daily at 10:15 via job-catchup)"
+{{- end }}

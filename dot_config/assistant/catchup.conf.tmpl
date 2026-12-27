@@ -33,3 +33,6 @@ brain-secret-scan|7|10:30|*|$HOME/.local/bin/brain-secret-scan scan
 {{ if ne .WORK_ENVIRONMENT true -}}
 reminder-pickup|*|06:00|*|$HOME/.local/bin/reminder-pickup >> $HOME/.local/log/reminder-pickup.log 2>&1
 {{ end -}}
+
+# 3DS Pokémon port watch: check upstream repos for new releases/tags.
+3ds-port-watch|*|10:15|*|$HOME/.local/bin/3ds-port-watch
