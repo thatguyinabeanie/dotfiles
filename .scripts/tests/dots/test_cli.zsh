@@ -4,7 +4,7 @@
 # the real group files land.
 stub_all_groups() {
   local g s
-  for g in brew casks mise cargo npm pip go gem bun; do
+  for g in brew casks emulators mise cargo npm pip go gem bun; do
     s=1; [[ $g == casks ]] && s=0
     dots_override "_dots_${g}_pending() { return 1; }; _dots_${g}_install() { return 0; }; _dots_${g}_needs_sudo() { return $s; }"
   done
@@ -35,7 +35,7 @@ test_unknown_group_rejected() {
   dots_run install caskz
   assert_status 2
   assert_contains "$OUT" "Unknown group: caskz"
-  assert_contains "$OUT" "Valid groups: brew casks mise cargo npm pip go gem bun"
+  assert_contains "$OUT" "Valid groups: brew casks emulators mise cargo npm pip go gem bun"
 }
 
 test_install_orders_groups() {
@@ -52,7 +52,7 @@ test_install_orders_groups() {
 test_install_no_args_only_pending() {
   stub_all_groups
   local g
-  for g in brew casks mise cargo npm pip go gem bun; do
+  for g in brew casks emulators mise cargo npm pip go gem bun; do
     dots_override "_dots_${g}_install() { echo ran-$g; }"
   done
   dots_override '_dots_npm_pending() { echo "1 to install"; return 0; }'

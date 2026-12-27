@@ -166,3 +166,19 @@ applications:
       installer: [brew_cask]
     - name: betterdiscord-installer
       installer: [brew_cask]
+
+    # ============================================================
+    # RETRO EMULATION — ES-DE frontend, hidden RetroArch and standalones
+    # ============================================================
+    - name: es-de
+      installer: [brew_cask]
+      description: "Single emulation frontend, launched against ~/Library/Application Support/Retro"
+    - name: retroarch-metal
+      installer: [brew_cask]
+      description: "Hidden RetroArch Metal backend for cartridge and 2D systems"
+    - name: dolphin
+      installer: [brew_cask]
+      description: "GameCube and Wii emulator"
+    - name: ppsspp-emulator
+      installer: [brew_cask]
+      description: "PSP emulator"

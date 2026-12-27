@@ -33,7 +33,7 @@ validate_seed_resolved() {
 validate_stub_groups() {
   local g
   fake_bin curl 'exit 0'
-  for g in brew casks mise cargo npm pip go gem bun; do
+  for g in brew casks emulators mise cargo npm pip go gem bun; do
     dots_override "_dots_${g}_pending() { return 1; }"
   done
 }

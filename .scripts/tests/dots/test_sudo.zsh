@@ -11,7 +11,7 @@ _run_with_stdin() {
 
 test_skip_casks_continues() {
   local g
-  for g in brew casks mise cargo npm pip go gem bun; do
+  for g in brew casks emulators mise cargo npm pip go gem bun; do
     dots_override "_dots_${g}_install() { return 0; }"
     dots_override "_dots_${g}_needs_sudo() { return 1; }"
     dots_override "_dots_${g}_pending() { return 1; }"
@@ -31,7 +31,7 @@ test_skip_casks_continues() {
 
 test_sudo_prompt_once() {
   local g slog=$TEST_HOME/sudo.log
-  for g in brew casks mise cargo npm pip go gem bun; do
+  for g in brew casks emulators mise cargo npm pip go gem bun; do
     dots_override "_dots_${g}_install() { return 0; }"
     dots_override "_dots_${g}_needs_sudo() { return 1; }"
   done

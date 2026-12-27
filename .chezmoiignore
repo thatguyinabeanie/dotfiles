@@ -90,6 +90,12 @@ Library/LaunchAgents/com.user.reminder-pickup.plist
 .config/tmuxinator/dash.yml
 {{- end }}
 
+# retro emulation stack runs only on home machines
+{{- if eq .WORK_ENVIRONMENT true }}
+.local/bin/retro
+.local/share/dots/groups/emulators.sh
+{{- end }}
+
 # skills (and their Claude links) that do not belong to this environment, driven by .chezmoidata/skills
 {{- $env := "home" }}
 {{- if eq .WORK_ENVIRONMENT true }}{{ $env = "work" }}{{ end }}

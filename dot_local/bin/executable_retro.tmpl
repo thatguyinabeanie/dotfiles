@@ -1,0 +1,657 @@
+#!/usr/bin/env python3
+"""retro: manage the home-only retro emulation library.
+
+Usage:
+  retro play             launch ES-DE against ~/Library/Application Support/Retro
+  retro setup            create library dirs, seed ES-DE settings/gamelists,
+                         fetch RetroArch cores, build the launcher app
+  retro doctor           check apps, library config, cores, and the BIOS checklist
+  retro open [SYSTEM]    open the ROM library (or one system folder) in Finder
+
+Nothing here downloads ROMs, BIOS, firmware, or keys. Emulators are installed by
+`dots-install` (Homebrew casks plus the pinned apps in the `emulators` group).
+"""
+import argparse
+import fnmatch
+import json
+import os
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import urllib.request
+import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+
+MANIFEST = json.loads(r"""{{ .emulation | toJson }}""")
+
+HOME = Path.home()
+APPS_DIR = Path("/Applications")
+ROOT = HOME / MANIFEST["root"]
+APPDATA = ROOT / "ES-DE"
+ROMS = ROOT / "ROMs"
+ESDE_BIN = Path(MANIFEST["esde"]["app"]) / "Contents" / "MacOS" / "ES-DE"
+LAUNCHER_APP = Path(MANIFEST["esde"]["launcher"])
+ESDE_ICON = Path(MANIFEST["esde"]["icon"])
+
+
+def _display(path):
+    try:
+        return "~/" + str(Path(path).relative_to(HOME))
+    except ValueError:
+        return str(path)
+
+
+def _write_atomic(path, data, mode=None):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.tmp.{os.getpid()}")
+    try:
+        tmp.write_bytes(data)
+        if mode is not None:
+            os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            tmp.unlink()
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def _fragment_wrapper(text):
+    body = text.lstrip("\ufeff")
+    if body.lstrip().startswith("<?xml"):
+        end = body.find("?>")
+        if end != -1:
+            body = body[end + 2 :]
+    return ET.fromstring("<retro-fragment>" + body + "</retro-fragment>")
+
+
+def _serialize_fragment(wrapper):
+    parts = ['<?xml version="1.0" encoding="UTF-8"?>']
+    for child in list(wrapper):
+        parts.append(ET.tostring(child, encoding="unicode"))
+    return "\n".join(parts) + "\n"
+
+
+def _set_string_setting(container, name, value):
+    existing = None
+    for child in list(container):
+        if child.get("name") == name:
+            existing = child
+            break
+    if existing is not None and existing.tag == "string" and existing.get("value") == value:
+        return False
+    if existing is not None:
+        container.remove(existing)
+    ET.SubElement(container, "string", {"name": name, "value": value})
+    return True
+
+
+def _merge_es_settings():
+    settings = APPDATA / "settings" / "es_settings.xml"
+    if not settings.exists():
+        _write_atomic(
+            settings,
+            b'<?xml version="1.0" encoding="UTF-8"?>\n<string name="ROMDirectory" value="~/ROMs" />\n',
+        )
+        return "created"
+    text = settings.read_text(encoding="utf-8")
+    if re.search(r"<settings(?:\s|>)", text):
+        root = ET.parse(settings).getroot()
+        container = root.find("settings") if root.tag != "settings" else root
+        if container is None:
+            container = root
+        if not _set_string_setting(container, "ROMDirectory", "~/ROMs"):
+            return "unchanged"
+        new_text = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            + ET.tostring(root, encoding="unicode")
+            + "\n"
+        )
+        _write_atomic(settings, new_text.encode("utf-8"))
+        return "updated"
+    wrapper = _fragment_wrapper(text)
+    if not _set_string_setting(wrapper, "ROMDirectory", "~/ROMs"):
+        return "unchanged"
+    _write_atomic(settings, _serialize_fragment(wrapper).encode("utf-8"))
+    return "updated"
+
+
+def _es_rom_directory():
+    settings = APPDATA / "settings" / "es_settings.xml"
+    if not settings.is_file():
+        return None
+    try:
+        text = settings.read_text(encoding="utf-8")
+        if re.search(r"<settings(?:\s|>)", text):
+            root = ET.parse(settings).getroot()
+            container = root.find("settings") if root.tag != "settings" else root
+            if container is None:
+                container = root
+        else:
+            container = _fragment_wrapper(text)
+        for child in container:
+            if child.tag == "string" and child.get("name") == "ROMDirectory":
+                return child.get("value")
+    except Exception:
+        return None
+    return None
+
+
+def _set_alt_emulator(wrapper, label):
+    alt = None
+    game_list = None
+    for child in list(wrapper):
+        if child.tag == "alternativeEmulator":
+            alt = child
+        elif child.tag == "gameList":
+            game_list = child
+    if alt is None and game_list is not None:
+        nested = game_list.find("alternativeEmulator")
+        if nested is not None:
+            alt = nested
+    changed = False
+    if alt is None:
+        alt = ET.Element("alternativeEmulator")
+        wrapper.insert(0, alt)
+        changed = True
+    labels = alt.findall("label")
+    if labels:
+        if labels[0].text != label:
+            labels[0].text = label
+            changed = True
+    else:
+        ET.SubElement(alt, "label").text = label
+        changed = True
+    if game_list is None and wrapper.find("gameList") is None:
+        wrapper.append(ET.Element("gameList"))
+        changed = True
+    return changed
+
+
+def _merge_gamelist(system, label):
+    path = APPDATA / "gamelists" / system / "gamelist.xml"
+    if not path.exists():
+        wrapper = ET.Element("retro-fragment")
+        alt = ET.SubElement(wrapper, "alternativeEmulator")
+        ET.SubElement(alt, "label").text = label
+        ET.SubElement(wrapper, "gameList")
+        _write_atomic(path, _serialize_fragment(wrapper).encode("utf-8"))
+        return "created"
+    wrapper = _fragment_wrapper(path.read_text(encoding="utf-8"))
+    if not _set_alt_emulator(wrapper, label):
+        return "unchanged"
+    _write_atomic(path, _serialize_fragment(wrapper).encode("utf-8"))
+    return "updated"
+
+
+def _read_alt_emulator(system):
+    path = APPDATA / "gamelists" / system / "gamelist.xml"
+    if not path.is_file():
+        return None
+    try:
+        wrapper = _fragment_wrapper(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    alt = None
+    for child in list(wrapper):
+        if child.tag == "alternativeEmulator":
+            alt = child
+            break
+    if alt is None:
+        game_list = wrapper.find("gameList")
+        if game_list is not None:
+            alt = game_list.find("alternativeEmulator")
+    if alt is None:
+        return None
+    label = alt.find("label")
+    if label is None or label.text is None:
+        return None
+    return label.text
+
+
+def _fetch_core(core, cores_dir, base_url):
+    dest = cores_dir / f"{core}_libretro.dylib"
+    if dest.is_file() and dest.stat().st_size > 0:
+        return False
+    url = f"{base_url.rstrip('/')}/{core}_libretro.dylib.zip"
+    tmp_zip = cores_dir / f".{core}_libretro.dylib.zip.tmp"
+    tmp_dylib = cores_dir / f".{core}_libretro.dylib.tmp"
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "retro-setup/1.0"})
+        with urllib.request.urlopen(req, timeout=120) as resp, open(tmp_zip, "wb") as out:
+            shutil.copyfileobj(resp, out)
+        with zipfile.ZipFile(tmp_zip) as zf:
+            member = f"{core}_libretro.dylib"
+            names = zf.namelist()
+            if member not in names:
+                matches = [n for n in names if n == member or n.endswith("/" + member)]
+                if not matches:
+                    raise RuntimeError(f"archive missing {member}")
+                member = matches[0]
+            with zf.open(member) as src, open(tmp_dylib, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+        if tmp_dylib.stat().st_size == 0:
+            raise RuntimeError("empty core file")
+        os.replace(tmp_dylib, dest)
+    finally:
+        for leftover in (tmp_zip, tmp_dylib):
+            try:
+                leftover.unlink()
+            except FileNotFoundError:
+                pass
+    return True
+
+
+def _fetch_info(cores, info_dir, info_url):
+    needed = [f"{core}_libretro.info" for core in cores]
+    if all(
+        (info_dir / name).is_file() and (info_dir / name).stat().st_size > 0
+        for name in needed
+    ):
+        return 0
+    req = urllib.request.Request(info_url, headers={"User-Agent": "retro-setup/1.0"})
+    with urllib.request.urlopen(req, timeout=120) as resp:
+        data = resp.read()
+    import io
+
+    written = 0
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        names = set(zf.namelist())
+        missing = [name for name in needed if name not in names]
+        if missing:
+            raise RuntimeError("info.zip missing: " + ", ".join(missing))
+        for name in needed:
+            path = info_dir / name
+            if path.is_file() and path.stat().st_size > 0:
+                continue
+            _write_atomic(path, zf.read(name))
+            written += 1
+    return written
+
+
+def _build_launcher():
+    if not ESDE_BIN.is_file():
+        print("  ✗ launcher: ES-DE is not installed (run: dots-install casks)")
+        return False
+    contents = LAUNCHER_APP / "Contents"
+    macos = contents / "MacOS"
+    resources = contents / "Resources"
+    macos.mkdir(parents=True, exist_ok=True)
+    resources.mkdir(parents=True, exist_ok=True)
+
+    script = f"""#!/bin/sh
+# Generated by `retro setup`. Launches ES-DE against the managed Retro root.
+ROOT="$HOME/{MANIFEST["root"]}"
+ESDE="{ESDE_BIN}"
+if [ ! -x "$ESDE" ]; then
+  osascript -e 'display alert "Retro Games" message "ES-DE is not installed. Run: dots-install casks"' >/dev/null 2>&1
+  exit 1
+fi
+mkdir -p "$ROOT/ES-DE" "$ROOT/ROMs"
+exec "$ESDE" --home "$ROOT"
+"""
+    script_path = macos / "retro-games"
+    if not script_path.is_file() or script_path.read_text(encoding="utf-8") != script:
+        _write_atomic(script_path, script.encode("utf-8"), mode=0o755)
+    else:
+        os.chmod(script_path, 0o755)
+
+    info = {
+        "CFBundleName": "Retro Games",
+        "CFBundleDisplayName": "Retro Games",
+        "CFBundleIdentifier": "local.retro-games.launcher",
+        "CFBundleInfoDictionaryVersion": "6.0",
+        "CFBundlePackageType": "APPL",
+        "CFBundleShortVersionString": "1.0",
+        "CFBundleVersion": "1",
+        "CFBundleExecutable": "retro-games",
+        "LSMinimumSystemVersion": "11.0",
+        "NSHighResolutionCapable": True,
+        "LSUIElement": False,
+    }
+    if ESDE_ICON.is_file():
+        shutil.copyfile(ESDE_ICON, resources / "ES-DE.icns")
+        info["CFBundleIconFile"] = "ES-DE.icns"
+    _write_atomic(contents / "Info.plist", plistlib.dumps(info))
+    try:
+        os.utime(LAUNCHER_APP, None)
+    except OSError:
+        pass
+    return True
+
+
+def cmd_play(_args):
+    if not ESDE_BIN.is_file():
+        print(f"ES-DE is not installed at {ESDE_BIN}. Run: dots-install casks", file=sys.stderr)
+        return 1
+    ROOT.mkdir(parents=True, exist_ok=True)
+    APPDATA.mkdir(parents=True, exist_ok=True)
+    if LAUNCHER_APP.is_dir():
+        result = subprocess.run(["open", "-a", str(LAUNCHER_APP)])
+        if result.returncode == 0:
+            return 0
+    os.execv(str(ESDE_BIN), [str(ESDE_BIN), "--home", str(ROOT)])
+    return 0
+
+
+def cmd_setup(_args):
+    failures = 0
+    try:
+        ROOT.mkdir(parents=True, exist_ok=True)
+        (APPDATA / "gamelists").mkdir(parents=True, exist_ok=True)
+        (APPDATA / "settings").mkdir(parents=True, exist_ok=True)
+        for system in MANIFEST["rom_systems"]:
+            (ROMS / system).mkdir(parents=True, exist_ok=True)
+        print(
+            f"✓ library root: {_display(ROOT)} ({len(MANIFEST['rom_systems'])} system folders)"
+        )
+    except OSError as exc:
+        print(f"✗ library root: {exc}", file=sys.stderr)
+        return 1
+
+    try:
+        outcome = _merge_es_settings()
+        print(f"✓ ES-DE settings: ROMDirectory=~/ROMs ({outcome})")
+    except Exception as exc:
+        print(f"✗ ES-DE settings: {exc}", file=sys.stderr)
+        failures += 1
+
+    updated = 0
+    for system, label in MANIFEST["overrides"].items():
+        try:
+            if _merge_gamelist(system, label) != "unchanged":
+                updated += 1
+        except Exception as exc:
+            print(f"✗ gamelist override {system}: {exc}", file=sys.stderr)
+            failures += 1
+    print(
+        f"✓ ES-DE alternative emulators: {len(MANIFEST['overrides'])} systems ({updated} updated)"
+    )
+
+    cores_dir = HOME / MANIFEST["retroarch"]["cores_dir"]
+    info_dir = HOME / MANIFEST["retroarch"]["info_dir"]
+    cores = list(MANIFEST["retroarch"]["cores"])
+    try:
+        cores_dir.mkdir(parents=True, exist_ok=True)
+        info_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        print(f"✗ RetroArch directories: {exc}", file=sys.stderr)
+        return 1
+
+    downloaded = 0
+    for core in cores:
+        try:
+            if _fetch_core(core, cores_dir, MANIFEST["retroarch"]["cores_base_url"]):
+                downloaded += 1
+        except Exception as exc:
+            print(f"✗ core {core}: {exc}", file=sys.stderr)
+            failures += 1
+    print(f"✓ RetroArch cores: {len(cores)} ({downloaded} downloaded)")
+
+    try:
+        written = _fetch_info(cores, info_dir, MANIFEST["retroarch"]["info_url"])
+        print(f"✓ RetroArch core info: {len(cores)} ({written} written)")
+    except Exception as exc:
+        print(f"✗ RetroArch core info: {exc}", file=sys.stderr)
+        failures += 1
+
+    try:
+        if _build_launcher():
+            print(f"✓ launcher: {MANIFEST['esde']['launcher']}")
+        else:
+            failures += 1
+    except Exception as exc:
+        print(f"✗ launcher: {exc}", file=sys.stderr)
+        failures += 1
+
+    if failures:
+        print(f"✗ setup incomplete ({failures} step(s) need attention)", file=sys.stderr)
+        return 1
+    print("✓ setup complete. Run `retro doctor` for BIOS locations; add your own game dumps under ROMs/.")
+    return 0
+
+
+def _plist_value(plist_path, key):
+    plist_path = Path(plist_path)
+    if not plist_path.is_file():
+        return None
+    # plutil tolerates vendor quirks (melonDS puts <key> inside an <array>).
+    try:
+        result = subprocess.run(
+            ["plutil", "-extract", key, "raw", "-o", "-", str(plist_path)],
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode == 0:
+            return result.stdout.strip()
+    except OSError:
+        pass
+    try:
+        with plist_path.open("rb") as fh:
+            data = plistlib.load(fh)
+        return data.get(key) if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def _app_installed(app_path):
+    app_path = Path(app_path)
+    exe = _plist_value(app_path / "Contents" / "Info.plist", "CFBundleExecutable")
+    if not exe:
+        return False
+    return (app_path / "Contents" / "MacOS" / exe).is_file()
+
+
+def _app_version(app_path):
+    return _plist_value(Path(app_path) / "Contents" / "Info.plist", "CFBundleShortVersionString")
+
+
+def _bios_detail(item, path):
+    mode = item["mode"]
+    if mode == "dir":
+        target = item.get("target")
+        check = path / target if target else path
+        return check.is_dir(), (target or "directory")
+    if mode == "glob":
+        pattern = item["glob"]
+        if path.is_dir():
+            matches = [
+                name
+                for name in os.listdir(path)
+                if fnmatch.fnmatch(name, pattern) and (path / name).is_file()
+            ]
+        else:
+            matches = []
+        return bool(matches), pattern
+    files = item.get("files", [])
+    if mode == "any":
+        found = [name for name in files if (path / name).is_file()]
+        return bool(found), " or ".join(files)
+    if mode == "all":
+        missing = [name for name in files if not (path / name).is_file()]
+        return not missing, ", ".join(files)
+    return False, "unknown check"
+
+
+def cmd_doctor(_args):
+    hard = 0
+    print("Apps")
+    for name, app_path in MANIFEST["casks"].items():
+        if _app_installed(app_path):
+            print(f"  ✓ {name} ({app_path})")
+        else:
+            print(f"  ✗ {name}: missing {app_path} (run: dots-install casks)")
+            hard += 1
+    for entry in MANIFEST["apps"]:
+        app_path = APPS_DIR / entry["app"]
+        if not _app_installed(app_path):
+            print(f"  ✗ {entry['name']}: missing {app_path} (run: dots-install emulators)")
+            hard += 1
+            continue
+        found = _app_version(app_path)
+        if found == entry["version"]:
+            print(f"  ✓ {entry['name']} {found}")
+        else:
+            print(
+                f"  ✗ {entry['name']}: expected {entry['version']}, found {found or 'unknown'}"
+                " (run: dots-install emulators)"
+            )
+            hard += 1
+
+    print("Library")
+    if ROOT.is_dir():
+        print(f"  ✓ root: {_display(ROOT)}")
+    else:
+        print(f"  ✗ root: {_display(ROOT)} missing (run: retro setup)")
+        hard += 1
+    for bad in (HOME / "ES-DE", HOME / "ROMs"):
+        if bad.exists():
+            print(
+                f"  ✗ unexpected {_display(bad)}: the library lives in {_display(ROOT)}"
+            )
+            hard += 1
+    missing_rom = [s for s in MANIFEST["rom_systems"] if not (ROMS / s).is_dir()]
+    if not missing_rom:
+        print(f"  ✓ ROM folders: {len(MANIFEST['rom_systems'])} systems under {_display(ROMS)}")
+    else:
+        print(
+            f"  ✗ ROM folders missing ({len(missing_rom)}): "
+            + ", ".join(missing_rom)
+            + " (run: retro setup)"
+        )
+        hard += 1
+    settings_value = _es_rom_directory()
+    if settings_value == "~/ROMs":
+        print("  ✓ ES-DE settings: ROMDirectory=~/ROMs")
+    else:
+        print(
+            f"  ✗ ES-DE settings: ROMDirectory is {settings_value!r}, expected '~/ROMs'"
+            " (run: retro setup)"
+        )
+        hard += 1
+    bad_overrides = []
+    for system, label in MANIFEST["overrides"].items():
+        if _read_alt_emulator(system) != label:
+            bad_overrides.append(f"{system} -> {label}")
+    if not bad_overrides:
+        print(f"  ✓ ES-DE emulator overrides: {len(MANIFEST['overrides'])} systems")
+    else:
+        print(
+            "  ✗ ES-DE emulator overrides need repair: "
+            + "; ".join(bad_overrides)
+            + " (run: retro setup)"
+        )
+        hard += 1
+    if LAUNCHER_APP.is_dir() and os.access(
+        LAUNCHER_APP / "Contents" / "MacOS" / "retro-games", os.X_OK
+    ):
+        print(f"  ✓ launcher: {MANIFEST['esde']['launcher']}")
+    else:
+        print(f"  ✗ launcher missing: {MANIFEST['esde']['launcher']} (run: retro setup)")
+        hard += 1
+
+    cores_dir = HOME / MANIFEST["retroarch"]["cores_dir"]
+    info_dir = HOME / MANIFEST["retroarch"]["info_dir"]
+    cores = list(MANIFEST["retroarch"]["cores"])
+    missing_cores = [
+        c for c in cores if not ((cores_dir / f"{c}_libretro.dylib").is_file()
+                                 and (cores_dir / f"{c}_libretro.dylib").stat().st_size > 0)
+    ]
+    missing_info = [c for c in cores if not (info_dir / f"{c}_libretro.info").is_file()]
+    print("RetroArch")
+    if not missing_cores:
+        print(f"  ✓ cores: {len(cores)}/{len(cores)} in {_display(cores_dir)}")
+    else:
+        print(
+            f"  ✗ cores missing: {', '.join(missing_cores)} (run: retro setup)"
+        )
+        hard += 1
+    if not missing_info:
+        print(f"  ✓ core info: {len(cores)}/{len(cores)} in {_display(info_dir)}")
+    else:
+        print(
+            f"  ✗ core info missing: {', '.join(missing_info)} (run: retro setup)"
+        )
+        hard += 1
+
+    print("BIOS checklist (own dumps only; nothing is downloaded)")
+    missing_required = 0
+    for item in MANIFEST["bios"]:
+        location = HOME / item["dir"]
+        if item.get("target"):
+            location = location / item["target"]
+        label = f"{item['system']} ({item['emulator']})"
+        if item["mode"] == "note":
+            print(f"  ℹ {label}: optional - {item['note']} ({_display(location)})")
+            continue
+        ok, detail = _bios_detail(item, HOME / item["dir"])
+        required = bool(item.get("required"))
+        if ok:
+            print(f"  ✓ {label}: present in {_display(location)}")
+        elif required:
+            missing_required += 1
+            note = f" - {item['note']}" if item.get("note") else ""
+            print(f"  ✗ {label}: missing {detail} in {_display(location)}{note}")
+        else:
+            note = f" - {item['note']}" if item.get("note") else ""
+            print(f"  ○ {label}: optional, missing {detail} in {_display(location)}{note}")
+    if missing_required:
+        print(f"BIOS: {missing_required} required item(s) still to add from your own hardware.")
+    else:
+        print("BIOS: all required items present.")
+
+    if hard:
+        print(f"Doctor found {hard} problem(s).", file=sys.stderr)
+        return 1
+    print("Retro stack looks good.")
+    return 0
+
+
+def cmd_open(args):
+    if args.system:
+        if args.system not in MANIFEST["rom_systems"]:
+            print(f"Unknown system: {args.system}", file=sys.stderr)
+            print("Systems: " + " ".join(MANIFEST["rom_systems"]), file=sys.stderr)
+            return 2
+        target = ROMS / args.system
+    else:
+        target = ROMS
+    if not target.is_dir():
+        print(f"{_display(target)} does not exist yet. Run: retro setup", file=sys.stderr)
+        return 1
+    result = subprocess.run(["open", str(target)])
+    return 0 if result.returncode == 0 else 1
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        prog="retro",
+        description="Manage the home-only retro emulation library.",
+        epilog=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    sub = parser.add_subparsers(dest="command")
+    sub.add_parser("play", help="launch ES-DE against the Retro library")
+    sub.add_parser("setup", help="create library dirs, seed ES-DE config, fetch cores, build launcher")
+    sub.add_parser("doctor", help="check apps, library config, cores, and the BIOS checklist")
+    p_open = sub.add_parser("open", help="open the ROM library or one system folder in Finder")
+    p_open.add_argument("system", nargs="?", help="system directory name under ROMs/")
+    args = parser.parse_args(argv)
+    if args.command is None:
+        return cmd_play(args)
+    handlers = {
+        "play": cmd_play,
+        "setup": cmd_setup,
+        "doctor": cmd_doctor,
+        "open": cmd_open,
+    }
+    return handlers[args.command](args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

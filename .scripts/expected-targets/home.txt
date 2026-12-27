@@ -986,6 +986,7 @@
 .local/bin/opencode-task
 .local/bin/pr-inbox
 .local/bin/reminder-pickup
+.local/bin/retro
 .local/bin/self-reflect
 .local/bin/slack-self-dm
 .local/bin/tmux-focus
@@ -1036,6 +1037,7 @@
 .local/share/dots/groups/bun.sh
 .local/share/dots/groups/cargo.sh
 .local/share/dots/groups/casks.sh
+.local/share/dots/groups/emulators.sh
 .local/share/dots/groups/gem.sh
 .local/share/dots/groups/go.sh
 .local/share/dots/groups/mise.sh

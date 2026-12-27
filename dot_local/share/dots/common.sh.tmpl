@@ -3,7 +3,7 @@
 # Must stay bash 3.2 compatible (macOS /bin/bash).
 
 # Fixed run order. Status output and `dots.sh install` both follow it.
-DOTS_GROUPS=(brew casks mise cargo npm pip go gem bun)
+DOTS_GROUPS=(brew casks{{ if ne .WORK_ENVIRONMENT true }} emulators{{ end }} mise cargo npm pip go gem bun)
 
 # Logging (log_section, log_install_result, log_error, log_summary, LOG_FILE) and
 # uninstall_packages. Sourcing prints nothing and does not enable set -e; it only

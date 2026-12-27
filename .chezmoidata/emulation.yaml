@@ -1,0 +1,239 @@
+# Retro emulation stack (home machines only).
+# Read by the `emulators` dots group and the `retro` helper. No ROMs, BIOS, firmware or keys
+# are ever downloaded or stored here: only pinned emulator builds and RetroArch core names.
+emulation:
+  root: "Library/Application Support/Retro"
+  esde:
+    app: "/Applications/ES-DE.app"
+    launcher: "/Applications/Retro Games.app"
+    icon: "/Applications/ES-DE.app/Contents/Resources/ES-DE.icns"
+  retroarch:
+    app: "/Applications/RetroArch.app"
+    cores_dir: "Library/Application Support/RetroArch/cores"
+    info_dir: "Library/Application Support/RetroArch/info"
+    config_file: "Library/Application Support/RetroArch/config/retroarch.cfg"
+    system_dir: "Documents/RetroArch/system"
+    cores_base_url: "https://buildbot.libretro.com/nightly/apple/osx/arm64/latest"
+    info_url: "https://buildbot.libretro.com/assets/frontend/info.zip"
+    # Rolling libretro buildbot nightlies (no dated folders or checksums published).
+    cores:
+      - mesen
+      - snes9x
+      - mupen64plus_next
+      - gambatte
+      - mgba
+      - genesis_plus_gx
+      - picodrive
+      - mednafen_saturn
+      - mednafen_pce
+      - fbneo
+      - mame
+      - stella
+      - mednafen_vb
+      - mednafen_wswan
+      - mednafen_ngp
+
+  # Homebrew cask app bundles (checked by `retro doctor`).
+  casks:
+    es-de: "/Applications/ES-DE.app"
+    retroarch-metal: "/Applications/RetroArch.app"
+    dolphin: "/Applications/Dolphin.app"
+    ppsspp-emulator: "/Applications/PPSSPPSDL.app"
+
+  # Standalone emulator apps not carried by Homebrew casks. Pinned release assets, verified
+  # by sha256 before extraction into /Applications. `version` is CFBundleShortVersionString.
+  apps:
+    - name: DuckStation
+      app: "DuckStation.app"
+      member: "DuckStation.app"
+      archive: zip
+      version: "0.1-13282-g9630c98ee"
+      url: "https://github.com/stenzek/duckstation/releases/download/v0.1-13282/duckstation-mac-release.zip"
+      sha256: "a1e3838cf1ded2fd5151d24cedb54bc0a56090abfe63e91493676e57cc188ee3"
+    - name: Azahar
+      app: "azahar.app"
+      member: "azahar-macos-arm64-2127.1.1/Azahar.app"
+      archive: zip
+      version: "2127.1.1"
+      url: "https://github.com/azahar-emu/azahar/releases/download/2127.1.1/azahar-macos-arm64-2127.1.1.zip"
+      sha256: "d5f8642611be4c6cdff71b77f865ed2bbfca0fff4334df710db90e613edeb67c"
+    - name: RPCS3
+      app: "RPCS3.app"
+      member: "RPCS3.app"
+      archive: 7z
+      version: "0.0.43"
+      url: "https://github.com/RPCS3/rpcs3-binaries-mac-arm64/releases/download/build-fc0d7a11cb24c118d648b7b17253d696a00bce3c/rpcs3-v0.0.43-20679-fc0d7a11_macos_aarch64.7z"
+      sha256: "a879345e4e34e31831751bc2909b2ebfbb358782cd1c645239b5958937740676"
+    - name: ARMSX2
+      app: "ARMSX2.app"
+      member: "armsx2-macos-arm64-sha[30f990c113].app"
+      archive: txz
+      version: "30f990c113"
+      url: "https://github.com/ARMSX2/ARMSX2/releases/download/nightly-20261220/ARMSX2-nightly-20261220-30f990c113-macOS-arm64.tar.xz"
+      sha256: "d362d9e01c7425dbe3bdfdc33680ae9750177cb1c17b6f703b8d4584d0072571"
+    - name: Flycast
+      app: "Flycast.app"
+      member: "Flycast.app"
+      archive: zip
+      version: "v2.7"
+      url: "https://github.com/flyinghead/flycast/releases/download/v2.7/flycast-macOS-2.7.zip"
+      sha256: "dbd59cb88f52a95ea4de90693bb4ac156530452d5457f2cc4f656fdfd242fc26"
+    - name: melonDS
+      app: "melonDS.app"
+      member: "melonDS.app"
+      archive: zip
+      version: "1.1"
+      url: "https://github.com/melonDS-emu/melonDS/releases/download/1.1/melonDS-1.1-macOS-universal.zip"
+      sha256: "79843a5e5cab93188bd11942bff5440b9505ee91c6f526f7e90c22e3cff6718d"
+
+  # ES-DE system directory names created under ROMs/.
+  rom_systems:
+    - nes
+    - snes
+    - n64
+    - gb
+    - gbc
+    - gba
+    - mastersystem
+    - genesis
+    - gamegear
+    - segacd
+    - sega32x
+    - saturn
+    - pcengine
+    - pcenginecd
+    - neogeo
+    - arcade
+    - atari2600
+    - virtualboy
+    - wonderswan
+    - wonderswancolor
+    - ngp
+    - ngpc
+    - dreamcast
+    - gc
+    - wii
+    - psx
+    - ps2
+    - psp
+    - nds
+    - n3ds
+    - ps3
+
+  # System-wide alternative emulator labels, seeded into ES-DE gamelists.
+  overrides:
+    gc: "Dolphin (Standalone)"
+    wii: "Dolphin (Standalone)"
+    psx: "DuckStation (Standalone)"
+    ps2: "ARMSX2 (Standalone)"
+    psp: "PPSSPP (Standalone)"
+    nds: "melonDS (Standalone)"
+    n3ds: "Azahar (Standalone)"
+    dreamcast: "Flycast (Standalone)"
+
+  # BIOS/system files to place by hand from your own hardware. `retro doctor` only checks
+  # presence; nothing here is ever downloaded.
+  bios:
+    - id: psx
+      system: PlayStation
+      emulator: DuckStation
+      required: true
+      dir: "Library/Application Support/DuckStation/bios"
+      mode: any
+      files:
+        - scph5501.bin
+        - scph5500.bin
+        - scph5502.bin
+      note: "North America, Japan or Europe BIOS"
+    - id: ps2
+      system: PlayStation 2
+      emulator: ARMSX2
+      required: true
+      dir: "Library/Application Support/ARMSX2/bios"
+      mode: glob
+      glob: "*.bin"
+      note: "Any PS2 BIOS dump; import it in ARMSX2"
+    - id: nds
+      system: Nintendo DS
+      emulator: melonDS
+      required: true
+      dir: "Library/Preferences/melonDS"
+      mode: all
+      files:
+        - bios7.bin
+        - bios9.bin
+        - firmware.bin
+      note: "Point melonDS at these in Config > Emulation settings"
+    - id: ps3
+      system: PlayStation 3
+      emulator: RPCS3
+      required: true
+      dir: "Library/Application Support/rpcs3"
+      mode: dir
+      target: "dev_flash"
+      note: "Install firmware in RPCS3 from your own PS3UPDAT.PUP"
+    - id: saturn
+      system: Sega Saturn
+      emulator: RetroArch (Beetle Saturn)
+      required: true
+      dir: "Documents/RetroArch/system"
+      mode: any
+      files:
+        - sega_101.bin
+        - mpr-17933.bin
+      note: "Japan or US/Europe BIOS"
+    - id: segacd
+      system: Sega CD
+      emulator: RetroArch (Genesis Plus GX)
+      required: true
+      dir: "Documents/RetroArch/system"
+      mode: any
+      files:
+        - bios_CD_U.bin
+        - bios_CD_E.bin
+        - bios_CD_J.bin
+      note: "US, Europe or Japan BIOS"
+    - id: pcenginecd
+      system: PC Engine CD
+      emulator: RetroArch (Beetle PCE)
+      required: true
+      dir: "Documents/RetroArch/system"
+      mode: any
+      files:
+        - syscard3.pce
+      note: "Super CD-ROM2 System Card 3"
+    - id: neogeo
+      system: Neo Geo
+      emulator: RetroArch (FinalBurn Neo)
+      required: true
+      dir: "Documents/RetroArch/system"
+      mode: any
+      files:
+        - neogeo.zip
+      note: "BIOS set matching your own system"
+    - id: dreamcast
+      system: Sega Dreamcast
+      emulator: Flycast
+      required: false
+      dir: "Library/Application Support/Flycast/data"
+      mode: all
+      files:
+        - dc_boot.bin
+        - dc_flash.bin
+      note: "Optional; Flycast's built-in HLE BIOS runs many games"
+    - id: gba
+      system: Game Boy Advance
+      emulator: RetroArch (mGBA)
+      required: false
+      dir: "Documents/RetroArch/system"
+      mode: any
+      files:
+        - gba_bios.bin
+      note: "Optional; mGBA falls back to HLE BIOS"
+    - id: n3ds
+      system: Nintendo 3DS
+      emulator: Azahar
+      required: false
+      dir: "Library/Application Support/Azahar"
+      mode: note
+      note: "Optional system archives and shared fonts; most games run without them"

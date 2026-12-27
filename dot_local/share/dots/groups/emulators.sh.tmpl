@@ -1,0 +1,198 @@
+# shellcheck shell=bash disable=SC2034,SC2086,SC2129,SC2329
+# Pinned standalone emulators installed into /Applications. Home machines only.
+# Sourced by dots.sh, never executed.
+{{ template "utilities/env-helpers.sh.tmpl" . }}
+{{- if and (eq .chezmoi.os "darwin") (ne .WORK_ENVIRONMENT true) }}
+
+_emulator_names=(
+{{- range .emulation.apps }}
+  '{{ .name }}'
+{{- end }}
+)
+_emulator_apps=(
+{{- range .emulation.apps }}
+  '{{ .app }}'
+{{- end }}
+)
+_emulator_members=(
+{{- range .emulation.apps }}
+  '{{ .member }}'
+{{- end }}
+)
+_emulator_archives=(
+{{- range .emulation.apps }}
+  '{{ .archive }}'
+{{- end }}
+)
+_emulator_versions=(
+{{- range .emulation.apps }}
+  '{{ .version }}'
+{{- end }}
+)
+_emulator_urls=(
+{{- range .emulation.apps }}
+  '{{ .url }}'
+{{- end }}
+)
+_emulator_sha256=(
+{{- range .emulation.apps }}
+  '{{ .sha256 }}'
+{{- end }}
+)
+
+# _dots_emulators_app_dir: install location, overridable for tests.
+_dots_emulators_app_dir() {
+    printf '%s\n' "${DOTS_EMULATORS_APP_DIR:-/Applications}"
+}
+
+# _dots_emulators_installed_version APP: print CFBundleShortVersionString for APP.
+_dots_emulators_installed_version() {
+    local plist
+    plist="$(_dots_emulators_app_dir)/$1/Contents/Info.plist"
+    [ -f "$plist" ] || return 0
+    /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$plist" 2>/dev/null || true
+}
+
+_dots_emulators_app_current() {
+    [ "$(_dots_emulators_installed_version "$1")" = "$2" ]
+}
+
+# Prints "N to install"; returns 0 when there is work.
+_dots_emulators_pending() {
+    local i missing=0
+    for ((i = 0; i < ${#_emulator_names[@]}; i++)); do
+        _dots_emulators_app_current "${_emulator_apps[i]}" "${_emulator_versions[i]}" || missing=$((missing + 1))
+    done
+    [ "$missing" -eq 0 ] && return 1
+    echo "$missing to install"
+    return 0
+}
+
+_dots_emulators_install() {
+    log_section "🎮 Emulators (Pinned Standalone Apps)"
+    local appdir
+    appdir="$(_dots_emulators_app_dir)"
+    local i missing=0
+    for ((i = 0; i < ${#_emulator_names[@]}; i++)); do
+        if ! _dots_emulators_app_current "${_emulator_apps[i]}" "${_emulator_versions[i]}"; then
+            missing=$((missing + 1))
+        fi
+    done
+    if [ "$missing" -eq 0 ]; then
+        log_summary "✓ All ${#_emulator_names[@]} pinned emulators up to date"
+        return 0
+    fi
+    if [ ! -w "$appdir" ]; then
+        log_error "$appdir is not writable; cannot install emulators"
+        return 1
+    fi
+    if ! _dots_have curl || ! _dots_have shasum; then
+        log_error "curl and shasum are required to install emulators"
+        return 1
+    fi
+
+    local work
+    work=$(mktemp -d "${TMPDIR:-/tmp}/dots-emulators.XXXXXX") || return 1
+    local rc=0 name app member archive version url sha archive_file actual
+    local dest stage old extract_ok
+    for ((i = 0; i < ${#_emulator_names[@]}; i++)); do
+        name="${_emulator_names[i]}"
+        app="${_emulator_apps[i]}"
+        member="${_emulator_members[i]}"
+        archive="${_emulator_archives[i]}"
+        version="${_emulator_versions[i]}"
+        url="${_emulator_urls[i]}"
+        sha="${_emulator_sha256[i]}"
+        _dots_emulators_app_current "$app" "$version" && continue
+
+        if [ "$archive" = 7z ] && ! _dots_have 7zz; then
+            log_error "$name needs 7zz; run: dots-install brew"
+            log_install_result "fail" "$name"
+            rc=1
+            continue
+        fi
+
+        archive_file="$work/archive"
+        rm -f "$archive_file"
+        if ! curl -fsSL --retry 3 --retry-delay 2 -o "$archive_file" "$url" >> "$LOG_FILE" 2>&1; then
+            log_error "$name download failed. See $LOG_FILE"
+            log_install_result "fail" "$name"
+            rc=1
+            continue
+        fi
+
+        actual=$(shasum -a 256 "$archive_file" | awk '{print $1}')
+        if [ "$actual" != "$sha" ]; then
+            log_error "$name checksum mismatch (expected $sha, got $actual)"
+            log_install_result "fail" "$name"
+            rc=1
+            continue
+        fi
+
+        rm -rf "$work/extract"
+        mkdir -p "$work/extract"
+        extract_ok=1
+        case "$archive" in
+            zip) ditto -x -k "$archive_file" "$work/extract" >> "$LOG_FILE" 2>&1 || extract_ok=0 ;;
+            7z) 7zz x -y -o"$work/extract" "$archive_file" >> "$LOG_FILE" 2>&1 || extract_ok=0 ;;
+            txz) tar -xJf "$archive_file" -C "$work/extract" >> "$LOG_FILE" 2>&1 || extract_ok=0 ;;
+            *)
+                log_error "$name: unsupported archive format $archive"
+                extract_ok=0
+                ;;
+        esac
+        if [ "$extract_ok" -ne 1 ] || [ ! -d "$work/extract/$member" ]; then
+            log_error "$name archive did not contain $member. See $LOG_FILE"
+            log_install_result "fail" "$name"
+            rc=1
+            continue
+        fi
+
+        dest="$appdir/$app"
+        stage="$appdir/.${app}.installing.$$"
+        old="$appdir/.${app}.old.$$"
+        rm -rf "$stage" "$old"
+        if ! ditto "$work/extract/$member" "$stage" >> "$LOG_FILE" 2>&1; then
+            log_error "$name: copy to $stage failed"
+            rm -rf "$stage"
+            log_install_result "fail" "$name"
+            rc=1
+            continue
+        fi
+        if [ -e "$dest" ] && ! mv "$dest" "$old"; then
+            log_error "$name: could not move existing $dest aside"
+            rm -rf "$stage"
+            log_install_result "fail" "$name"
+            rc=1
+            continue
+        fi
+        if ! mv "$stage" "$dest"; then
+            log_error "$name: could not install to $dest"
+            if [ -e "$old" ]; then mv "$old" "$dest"; fi
+            rm -rf "$stage"
+            log_install_result "fail" "$name"
+            rc=1
+            continue
+        fi
+        if ! _dots_emulators_app_current "$app" "$version"; then
+            log_error "$name: installed version '$(_dots_emulators_installed_version "$app")' does not match pinned $version"
+            rm -rf "$dest"
+            if [ -e "$old" ]; then mv "$old" "$dest"; fi
+            log_install_result "fail" "$name"
+            rc=1
+            continue
+        fi
+        rm -rf "$old"
+        log_install_result "ok" "$name"
+    done
+    rm -rf "$work"
+    return "$rc"
+}
+
+# /Applications is writable by admin group; no sudo needed.
+_dots_emulators_needs_sudo() { return 1; }
+{{- else }}
+_dots_emulators_pending() { return 1; }
+_dots_emulators_install() { return 0; }
+_dots_emulators_needs_sudo() { return 1; }
+{{- end }}

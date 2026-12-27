@@ -24,7 +24,7 @@ unset _f
 # beside the mise lane: mise first (it installs the runtimes), then the
 # language managers together.
 DOTS_LANE_BREW=(brew)
-DOTS_LANE_A=(casks)
+DOTS_LANE_A=(casks{{ if ne .WORK_ENVIRONMENT true }} emulators{{ end }})
 DOTS_LANE_B_FIRST=(mise)
 DOTS_LANE_B_PARALLEL=(cargo npm pip go gem bun)
 

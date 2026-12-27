@@ -14,7 +14,7 @@ _prun() { OUT=$(_run_with_stdin '' "$@"); STATUS=$?; }
 # Stub every group as a no-op that never needs sudo, then let tests override.
 _stub_groups() {
   local g
-  for g in brew casks mise cargo npm pip go gem bun; do
+  for g in brew casks emulators mise cargo npm pip go gem bun; do
     dots_override "_dots_${g}_install() { return 0; }"
     dots_override "_dots_${g}_needs_sudo() { return 1; }"
     dots_override "_dots_${g}_pending() { return 1; }"

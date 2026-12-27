@@ -47,6 +47,9 @@ dev_tools:
   - name: ouch
     installer: [brew]
     description: "Painless compression/decompression - handles tar, gzip, zip, etc."
+  - name: sevenzip
+    installer: [brew]
+    description: "7-Zip command line (7zz), used to extract pinned emulator archives"
   - name: watchexec
     installer: [brew]
     description: "Execute commands on file changes - Rust alternative to entr/fswatch"
