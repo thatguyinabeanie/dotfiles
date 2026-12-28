@@ -38,6 +38,12 @@ stay in that one window.
   review, pushed changes, CI failures, tickets. Use Chrome only as a fallback, when the pane is
   unavailable or can't do the step.
 - **Track state in the work brain**, committed and pushed.
+- **Every sweep and standup brief ends with next steps I can approve** (decided December 28, 2026).
+  Think hard about everything that could be done for each item, and label it blocked (on what and
+  whom, and whether any part can still move), mine to do, or agent-ready. Then suggest a numbered
+  table of agent-ready tasks that subagents could run in parallel, for me to review. Keep tasks that
+  share files, branches or Docker out of the same batch. Start only the ones I pick. The full steps
+  are in the `attention-sweep` skill, under "Next steps and parallel work."
 - **Implementation and other work go to subagents.** The orchestrator reviews each subagent's diff
   itself (pstack `SKILL.md:100`), then reports to me.
 - **When I ask for work, open the PR early and push after each meaningful chunk.** This lets me
