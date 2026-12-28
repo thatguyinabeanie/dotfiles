@@ -37,6 +37,8 @@ stay in that one window.
 - **Show what needs my attention in the Desktop built-in browser pane**, not in Chrome: PRs to
   review, pushed changes, CI failures, tickets. Use Chrome only as a fallback, when the pane is
   unavailable or can't do the step.
+  The pane holds at most 9 tabs, shared by every agent, so close finished tabs before opening
+  new ones (December 28, 2026).
 - **Track state in the work brain**, committed and pushed.
 - **Every sweep and standup brief ends with next steps I can approve** (decided December 28, 2026).
   Think hard about everything that could be done for each item, and label it blocked (on what and
