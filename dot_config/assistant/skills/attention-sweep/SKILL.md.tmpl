@@ -24,6 +24,7 @@ and "is anything no longer blocking us?". Every sweep covers all of these, not j
 | Email | Unread mail from people (not notification mail) since the last sweep | 1h |
 | Holds | Things I said to wait on ("hold X until Y is merged and deployed"), checked every sweep (`sweep-state holds check`) | 4c |
 | What changed | No longer blocking, newly blocked (dismissed approvals, failed CI), still blocking and on whom, teammates' new PRs touching my work, confirmed deploys | 4b |
+| Next steps | For every item: blocked, mine, or agent-ready, plus a table of tasks subagents could run in parallel | 4d |
 | Pushes | Open any delegated push I have not seen in the built-in browser (Chrome as fallback) | 5.3 |
 
 Then: one overview message, questions back to back with the question prompt, all answers relayed
@@ -188,6 +189,37 @@ A hold is something I told you to wait on, with the condition that releases it (
 - `deployed` cannot be read from GitHub, so the check prints the merge commit to look for. Find that commit in the deploy channel (step 1e) with a succeeded deploy, then run `sweep-state holds confirm <id> <condition number>`. A merge alone never satisfies it.
 - `sweep-state holds done <id>` after the held action happened or I drop the hold.
 - Why: on 12/14/2026 a hold ("wait until it is merged AND deployed") lived only in the session's memory, and the user had to ask twice whether anything was no longer blocking.
+
+## 4d. Next steps and parallel work (every sweep and every standup brief)
+
+Decided December 28, 2026. For every item in the overview or brief, think through everything that
+could be done about it, then say which of these it is:
+
+- **Blocked:** name what it waits on and who, and what releases it. Then ask whether any part can
+  still move (preparation, a draft reply, a test, a review of the dependency). Offer that part.
+- **Mine to do:** only the user can do it (approve, merge, submit a review, attend, decide). Say
+  exactly what the action is.
+- **An agent can do it:** write it as a task.
+
+End the overview or brief with **"🤖 Could run in parallel"**: the agent tasks as one table for the
+user to review, ranked by the step 4a priorities.
+
+| Column | What goes in it |
+|---|---|
+| # | A number, so the user can answer "run 1 and 3" |
+| Task | What the agent does, in plain words, with the PR or ticket link |
+| Result | What the user gets to look at when it is done |
+| Runs with | Which other tasks it can run beside, or which one must finish first |
+
+- Tasks may run together only when they touch different branches, worktrees and files, and do not
+  share a Docker stack or service. Put tasks that collide in order, and say why.
+- Leave out work an agent is already doing. List that separately as "already running".
+- Check the live state first, so a suggestion is never something already done or blocked.
+- Suggest only real work worth doing now. No filler. If nothing qualifies, say so in one line.
+- This is a proposal. Start only the tasks the user picks, one subagent each, and keep asking
+  before anything outward (posting, merging, moving a ticket).
+- The table is the exception to "asks nothing" in step 5: close with one question asking which
+  tasks to run. The 10-minute progress check and the hourly digest skip this section.
 
 ## 5. Present, then go one item at a time
 
