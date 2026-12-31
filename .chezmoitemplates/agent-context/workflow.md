@@ -26,6 +26,25 @@
   that you run after applying changes (for example, spawning fresh agent sessions in tmux to inspect
   real turn-0 state), rather than handing runtime checks to me.
 
+## Proof Is Required
+
+Decided December 31, 2026. This applies to every agent, main session or subagent, in every repo.
+
+- **Work is not done without visual proof that it works.** Capture screenshots, GIFs or a video of the
+  changed behavior. For an API or a command with no screen, capture the real request and response or
+  the real output.
+- **The code must actually run**, locally or in staging, from the branch with the change. Use the real
+  app and the real API, not a mocked one. Passing specs, lint and green CI do not replace this.
+- **It covers every change with behavior someone can see or call**, however small. For a fix, capture
+  the "before" too. If later commits change the behavior, capture it again.
+- **Ask me when you are unsure how to prove it.** If you don't know how to run it, which account, data
+  or flag to use, or what I would count as proof, ask me a clarifying question, one at a time. Never
+  skip the proof or guess. Subagents send the question to the main session, which asks me.
+- An unmerged dependency is not a reason to wait: run its branch locally.
+- Ask me before deploying a branch to staging, because other people use it.
+- Look at every image yourself before you share it. Never include secrets or client data.
+- If it cannot be run in either place, say so and why, and report the work as unproven, not done.
+
 ## Desktop Orchestrator Workflow
 
 Decided December 17, 2026. I work through a few orchestrator sessions in Claude Desktop and want to
@@ -64,14 +83,8 @@ stay in that one window.
   agent also merges `main` into the branch with a plain push (decided December 21, 2026). Put this in every
   work brief. When I ask for a check on a PR I author that is already red, send a subagent to do
   the same.
-- **Work is not done until it was run locally and the screenshots prove it** (decided December 31,
-  2026). This applies to every change with behavior someone can see or call, however small. Run the
-  real app from the branch (a local stack, not a mocked API), exercise the changed behavior, and
-  capture it: screenshots or a short video for UI, the real request and response for an API. Capture
-  the "before" too when it is a fix. An unmerged dependency is not a reason to wait: run its branch
-  locally. If later commits change the behavior, run it again. Passing specs and green CI do not
-  replace this. Put it in every work brief, and never write "no screenshots needed" in one. If it
-  truly cannot be run locally, say so and why, and report the work as unproven, not done.
+- **Every work brief carries the proof rule.** See "Proof Is Required" above, and never write "no
+  screenshots needed" in a brief.
 - **Merge conflicts are reported, not resolved** (decided December 22, 2026, following pstack
   `playbooks/babysit.md:7-8`; replaces the December 21, 2026 fix-it rule). When a sweep or any
   check shows a conflict on a PR, report it with the branch that needs updating, and stop. Do not

@@ -151,6 +151,8 @@ Carve-outs that still win over pstack:
 - Ask me before posting, commenting, messaging, emailing, or moving a ticket, even though pstack's
   Autonomy says external actions proceed (`SKILL.md:78`). Bring things to my attention instead.
 - Keep my sign-off lines on posts.
+- "Proof Is Required" wins in full, including asking me how to prove something (`worker.md:7` says not
+  to stop and ask).
 - Check my own ops playbooks (`ops-playbooks` skill) when a task matches, before using a bundled
   playbook. Its carve-outs block goes at the end of every subagent brief, because `worker.md:1`
   lets a kickoff override its rules only when it says so "in so many words."

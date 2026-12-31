@@ -51,12 +51,14 @@ subagents, and workers), and it is my standing approval to commit and push there
   on disk (a manual edit, or a tool such as `mise use -g` writing to a managed file), and what
   should happen: bring the change into the source, apply over it, or ask me.
 
-### "Done" means CI is green
+### "Done" means proof and green CI
 
 The org policy says to run tests before calling work complete. CI is where tests run, so work is
-complete when CI is green on the latest push, not when local lint passes.
+complete when CI is green on the latest push and the change is proven (see "Proof Is Required"), not
+when local lint passes.
 
-- In plans, the verification step is to push and check CI, not a local test command.
+- In plans, the verification steps are to push and check CI (not a local test command), and to run the
+  app and capture proof.
 - After pushing, watch CI in the background and keep working.
 - Report CI failures with the failing job and test, and say whether the failure relates to the
   change.
