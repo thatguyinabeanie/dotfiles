@@ -62,7 +62,7 @@ Run this through /pstack:poteto-mode and its matching playbook.
 
 Goal: <what is wrong or what is wanted, in plain words>
 Done check: <something that passes or fails: a command, CI green on the exact HEAD, a stored value. Never a duration.>
-Proof to show: <real command output, a screenshot or video, a before-and-after number>
+Proof to show: <a run of the real app from this branch, with screenshots or a video of the changed behavior, before and after; for an API, the real request and response. Add command output or numbers as needed. Never omit this for a change someone can see or call.>
 What we already know: <symptoms, repro, log lines, links, file paths, ticket key. No theory of the cause unless the user gave one.>
 Real constraints: <for example repro first, zero behavior change, own worktree at <abs path>, Docker project name and ports>
 
@@ -95,6 +95,9 @@ Overrides to pstack worker.md (the operator's carve-outs, stated in so many word
 - SendMessage a one-line status to the main session at each milestone (started, PR opened, CI
   result, done or blocked). The operator cannot see you.
 - Label every claim in your report as measured, inferred, or guess.
+- Work is not done until you ran the real app from your branch and captured the changed behavior
+  (screenshots or video for UI, the real request and response for an API). Specs and green CI do not
+  replace it. Save the files and list them in your report. If it cannot be run, report it as unproven.
 - Shell commands: name the program literally (no variable, `$(...)` or eval as the program), set
   env vars as literal prefixes, write files with the file tools (no heredocs), and never print an
   environment variable's value.
