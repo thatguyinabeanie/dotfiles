@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+import json, os, re, subprocess, sys, datetime
+from pathlib import Path
+
+PS5 = os.environ.get('PS5_HOST', '192.168.1.199')
+FTP = f'ftp://{PS5}:2121'
+BASE = f'{FTP}/data/homebrew/PPSA99169/content'
+NOTE = Path(os.environ.get('BRAIN_DIR', str(Path.home()/'.local/share/brain'))) / 'hobbies/PlayStation/PS5 Suggested Collections.md'
+CACHE = Path(os.environ.get('BRAIN_DIR', str(Path.home()/'.local/share/brain'))) / 'hobbies/PlayStation/Game System Cache.md'
+
+SYSTEMS = {
+    'gc': ('GameCube', 'roms/gc/'),
+    'ps2': ('PlayStation 2', 'roms/ps2/'),
+    'n64': ('Nintendo 64', 'roms/n64/'),
+    'psx': ('PlayStation', 'roms/psx/'),
+    'nds': ('Nintendo DS', 'roms/nds/'),
+    'gb': ('Game Boy', 'roms/gb/'),
+    'gbc': ('Game Boy Color', 'roms/gbc/'),
+    'gba': ('Game Boy Advance', 'roms/gba/'),
+    '3ds': ('Nintendo 3DS', 'roms/3ds/'),
+    'wii': ('Wii', 'roms/wii/'),
+    'saturn': ('Saturn', 'roms/saturn/'),
+    'ps3': ('PlayStation 3', 'roms/ps3/'),
+    'x360': ('Xbox 360', 'roms/xbox360/'),
+}
+EXTRA = {}
+
+def run(cmd, timeout=30):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+
+def list_ftp(path):
+    r = run(['curl', '-s', '-m', '20', FTP + path], timeout=30)
+    if r.returncode != 0:
+        return None
+    items = []
+    for ln in r.stdout.splitlines():
+        parts = ln.split(None, 8)
+        if len(parts) < 9:
+            continue
+        name = parts[8].strip()
+        if name in ('.', '..'):
+            continue
+        is_dir = parts[0].startswith('d')
+        items.append((is_dir, name))
+    return items
+
+def count_system(code):
+    items = list_ftp(f'/data/roms/{code}/')
+    if items is None:
+        return None
+    # psx/saturn are folder-per-game
+    if code in ('psx', 'saturn'):
+        names = [n for is_dir, n in items if is_dir]
+        # sometimes files
+        if not names:
+            names = [n for is_dir, n in items if not is_dir and n != 'systeminfo.txt']
+        return len(names)
+    names = [n for is_dir, n in items if not is_dir and n != 'systeminfo.txt']
+    return len(names)
+
+def get_titles(code):
+    items = list_ftp(f'/data/roms/{code}/')
+    if items is None:
+        return None
+    if code in ('psx','saturn'):
+        return sorted([n for is_dir,n in items if is_dir])
+    return sorted([n for is_dir,n in items if not is_dir and n!='systeminfo.txt' and n!='README.txt' and n!='Disc Games Can Be Put Here For Automatic Detection.txt'])
+
+def norm(name):
+    name = re.sub(r'\.(gb|gbc|gba|nds|z64|n64|v64|iso|ciso|wbfs|cci|3ds|cxi|bin|cue|chd|pbp|dec\.iso|7z|zip|rar)$','',name,flags=re.I)
+    name = re.sub(r'\s*\([^)]*\)','',name)
+    return re.sub(r'\s+',' ',name).strip()
+
+def acquire_lock():
+    lock = Path(os.environ.get('XDG_STATE_HOME', str(Path.home()/'.local/state'))) / 'assistant/lock-ps5-collection-suggestions'
+    try:
+        lock.mkdir(parents=True, exist_ok=False)
+        return lock
+    except FileExistsError:
+        # stale lock (>30 min)
+        try:
+            age = (datetime.datetime.now().timestamp() - lock.stat().st_mtime) / 60
+        except Exception:
+            age = 999
+        if age > 30:
+            try: lock.rmdir()
+            except Exception: return None
+            try:
+                lock.mkdir(exist_ok=False); return lock
+            except Exception: return None
+        return None
+
+def release_lock(lock):
+    if lock:
+        try: lock.rmdir()
+        except Exception: pass
+
+def main():
+    lock = acquire_lock()
+    if not lock:
+        print('Already running; skipping')
+        return 0
+    try:
+        return _main()
+    finally:
+        release_lock(lock)
+
+def _main():
+    # quick connectivity check
+    r = run(['curl', '-s', '-m', '8', FTP + '/'], timeout=12)
+    if r.returncode != 0:
+        print('PS5 not reachable; skipping')
+        return 0
+
+    counts = {}
+    titles = {}
+    for code in list(SYSTEMS.keys()):
+        c = count_system(code)
+        if c is None:
+            print(f'warn: could not list {code}', file=sys.stderr)
+            continue
+        counts[code] = c
+        t = get_titles(code)
+        if t is not None:
+            titles[code] = t
+    # keep ps3/x360 from existing note if unreachable
+    for code in EXTRA:
+        c = count_system(code)
+        if c is not None:
+            counts[code] = c
+
+    if not counts:
+        print('No counts gathered; skipping')
+        return 0
+
+    if not NOTE.exists():
+        print(f'Note missing: {NOTE}', file=sys.stderr)
+        return 1
+    text = NOTE.read_text()
+    original = text
+
+    # update snapshot table rows for systems we counted
+    total = 0
+    # build total from known counts, falling back to existing numbers
+    # parse existing totals
+    existing = {}
+    for m in re.finditer(r'^\| ([^|]+?) \| (\d+) \| ([^|]+?) \|$', text, re.M):
+        name = m.group(1).strip()
+        existing[name] = int(m.group(2))
+    name_for = {code: SYSTEMS[code][0] for code in SYSTEMS}
+    name_for.update({code: EXTRA[code][0] for code in EXTRA})
+    loc_for = {code: SYSTEMS[code][1] for code in SYSTEMS}
+    loc_for.update({code: EXTRA[code][1] for code in EXTRA})
+
+    merged = dict(existing)
+    display_to_code = {v[0]:k for k,v in {**SYSTEMS, **EXTRA}.items()}
+    # also map names as in note
+    alias = {
+        'GameCube':'gc','PlayStation 2':'ps2','PlayStation 3':'ps3','Nintendo 64':'n64','PlayStation':'psx',
+        'Nintendo DS':'nds','Game Boy':'gb','Game Boy Color':'gbc','Game Boy Advance':'gba','Nintendo 3DS':'3ds',
+        'Wii':'wii','Saturn':'saturn','Xbox 360':'x360'
+    }
+    for disp, code in alias.items():
+        if code in counts:
+            merged[disp] = counts[code]
+    total = sum(merged.values())
+
+    # replace table
+    def repl_table(m):
+        header = m.group(1)
+        rows = []
+        # preserve order from existing table
+        order = ['GameCube','PlayStation 2','PlayStation 3','Nintendo 64','PlayStation','Nintendo DS','Game Boy','Game Boy Color','Game Boy Advance','Nintendo 3DS','Wii','Saturn','Xbox 360']
+        for disp in order:
+            code = alias.get(disp)
+            cnt = merged.get(disp, existing.get(disp, 0))
+            loc = loc_for.get(code, '')
+            if not loc:
+                # fallback from existing row
+                pass
+            # find existing loc
+            oldloc = None
+            mm = re.search(r'^\| '+re.escape(disp)+r' \| \d+ \| ([^|]+?) \|$', text, re.M)
+            if mm: oldloc = mm.group(1).strip()
+            rows.append(f'| {disp} | {cnt} | {oldloc or loc} |')
+        return header + '\n'.join(rows)
+
+    table_pat = r'(^\| System \| Count \| Location \|\n\| --- \| --- \| --- \|\n)(?:\|.*\|\n?)+'
+    text2 = re.sub(table_pat, repl_table, text, flags=re.M)
+    if text2 == text:
+        # try looser
+        pass
+    text = text2
+    # update total in heading
+    text = re.sub(r'## Snapshot by system \(\d+ games; updated after the 12/31/2026 sync\)',
+                  f'## Snapshot by system ({total} games; updated after the 12/31/2026 sync)', text)
+    # update generic total pattern
+    text = re.sub(r'## Snapshot by system \(\d+ games;', f'## Snapshot by system ({total} games;', text)
+
+    # detect new titles vs note content
+    note_norm = set(re.findall(r'[A-Za-z0-9][A-Za-z0-9\'\-\.\& ]{2,}', text.lower()))
+    # simpler: look for normalized titles present in titles but not in note text
+    new_items = []
+    for code, tlist in titles.items():
+        for t in tlist:
+            n = norm(t)
+            if not n: continue
+            # check if a distinctive token sequence appears
+            key = n.lower()
+            # require a decent match: check the normalized name appears in note
+            if key not in text.lower() and n not in text:
+                # try a softer check: first 20 chars
+                frag = key[:25]
+                if frag and frag not in text.lower():
+                    new_items.append((code, n, t))
+
+    # update or insert auto-scan block
+    scan_time = datetime.datetime.now().astimezone().strftime('%Y-%m-%d %H:%M %Z')
+    marker_start = '<!-- AUTO-SCAN:START -->'
+    marker_end = '<!-- AUTO-SCAN:END -->'
+    lines = [marker_start, f'_Last scan: {scan_time}. Auto-refreshed every 10 minutes (local launchd)._', '']
+    if new_items:
+        lines.append('**New on PS5 since last curated update (needs collection placement):**')
+        for code, n, raw in new_items[:40]:
+            lines.append(f'- [{code}] {n} (`{raw}`)')
+        if len(new_items) > 40:
+            lines.append(f'- ... and {len(new_items)-40} more')
+    else:
+        lines.append('No new unplaced titles detected since last curated update.')
+    lines.append(marker_end)
+    block = '\n'.join(lines)
+
+    if marker_start in text and marker_end in text:
+        text = re.sub(r'<!-- AUTO-SCAN:START -->.*?<!-- AUTO-SCAN:END -->', block, text, flags=re.S)
+    else:
+        # insert after snapshot table
+        m = re.search(r'(^\| Xbox 360 \|.*\|.*\n)', text, re.M)
+        if m:
+            text = text[:m.end()] + '\n' + block + '\n' + text[m.end():]
+        else:
+            text = text + '\n\n' + block + '\n'
+
+    if text == original:
+        print('No changes')
+        return 0
+
+    NOTE.write_text(text)
+    print('Updated note')
+
+    # commit & push brain if changed (home mac only; this script runs on home mac)
+    brain = NOTE.parent.parent.parent
+    # find git root
+    git_root = Path(os.environ.get('BRAIN_DIR', str(Path.home()/'.local/share/brain')))
+    if not (git_root / '.git').exists():
+        print('No git repo; wrote note only')
+        return 0
+    env = os.environ.copy()
+    # stage explicit paths
+    rel = NOTE.relative_to(git_root)
+    cache_rel = CACHE.relative_to(git_root) if CACHE.exists() else None
+    subprocess.run(['git','-C',str(git_root),'pull','--rebase','--autostash','origin','main'], check=False, timeout=60)
+    subprocess.run(['git','-C',str(git_root),'add',str(rel)], check=True, timeout=30)
+    # commit
+    msg = 'Auto-refresh PS5 collection snapshot\n\nCo-authored-by: OpenCode <noreply@opencode.ai>'
+    r = subprocess.run(['git','-C',str(git_root),'diff','--cached','--quiet'])
+    if r.returncode == 0:
+        print('Nothing staged')
+        return 0
+    subprocess.run(['git','-C',str(git_root),'commit','-m',msg], check=True, timeout=60)
+    subprocess.run(['git','-C',str(git_root),'push','origin','main'], check=True, timeout=60)
+    print('Committed and pushed')
+    return 0
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except Exception as e:
+        print(f'ERROR: {e}', file=sys.stderr)
+        sys.exit(1)
