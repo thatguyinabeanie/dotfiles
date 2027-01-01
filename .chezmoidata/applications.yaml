@@ -102,6 +102,22 @@ applications:
       installer: [brew_cask]
 
     # ============================================================
+    # REMOTE ACCESS — Access this Mac from other devices
+    # ============================================================
+    - name: tailscale-app
+      installer: [brew_cask]
+      description: "Tailscale VPN mesh (used for secure remote access)"
+    - name: rustdesk
+      installer: [brew_cask]
+      description: "Free remote desktop client/host"
+    - name: realvnc-connect-viewer
+      installer: [brew_cask]
+      description: "RealVNC Viewer (connect to macOS Screen Sharing over Tailscale)"
+    - name: chrome-remote-desktop-host
+      installer: [brew_cask]
+      description: "Chrome Remote Desktop host service"
+
+    # ============================================================
     # PUBLISHING — LaTeX and document tools
     # ============================================================
     - name: mactex-no-gui  # 4+ GB
