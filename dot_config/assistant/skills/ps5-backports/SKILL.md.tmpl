@@ -2,21 +2,21 @@
 
 # PS5 backports and game updates (jailbroken PS5-470)
 
-Getting PS5/PS4 game updates onto the jailbroken console at FW 12.20, and
+Getting PS5/PS4 game updates onto the jailbroken console (now FW 13.60, upgraded from 12.20 on 12/18/2026), and
 backporting patches that officially need newer firmware. Established in the
-12/12 to 12/16/2026 sessions.
+12/12 to 12/16/2026 sessions; stack updated 12/18/2026.
 
 ## Read first
 
 - Brain: `home/PS5 Jailbreak Setup.md` (console, stack, DNS, cold boot) and
   `home/PS5 Game Install and Update Cycle.md` (install/update/DLC cycle,
   per-title state). Read the relevant parts before acting.
-- Console: PS5-470, `192.168.1.155`, FW 12.20. Relapse (tethered) + nexHEN
-  (bundled kstuff-ng) + ShadowMount+. FTP 2121 anonymous when the jailbreak
-  is loaded. PatchDL autoloads with nexHEN (port 12880).
+- Console: PS5-470, `192.168.1.199` (Ethernet), FW 13.60. Relapse (tethered) + etaHEN Unified 2.5B r1
+  (bundled kstuff disabled via `/data/etaHEN/no_kstuff`) + external kstuff `dr-test3` + ShadowMountPlus.
+  FTP 2121 anonymous when the jailbreak is loaded. PatchDL autoloads (port 12880).
 
 Verify live state before claiming anything: FTP listing, PatchDL UI at
-`http://192.168.1.155:12880`, and `/user/appmeta/<TITLE>/param.json`
+`http://192.168.1.199:12880`, and `/user/appmeta/<TITLE>/param.json`
 (`contentVersion` is the installed version).
 
 ## Boundaries
@@ -33,9 +33,9 @@ Verify live state before claiming anything: FTP listing, PatchDL UI at
 
 ## Decision tree
 
-1. **Official patch that runs on 12.20 exists?** Use PatchDL (workflow A).
+1. **Official patch that runs on 13.60 exists?** Use PatchDL (workflow A).
    This is the preferred path. Example: Ghost of Tsushima 02.024.000
-   (needs FW 9.40). The newest patch (02.025.000, FW 14.23) is not usable.
+   (needs FW 9.40). The newest patch (02.025.000, FW 14.23) is still not usable on 13.60.
 2. **Newest official patch needs newer firmware, and that specific patch
    matters?** Consider a backport (workflows B to D). If nobody has
    documented what the new patch changes, say so before investing effort.
@@ -57,9 +57,9 @@ through the Prospero Patches (PS5) / Orbis Patches (PS4) catalogs.
   left on the M.2 extended storage stall at "Reading the package... 0%".
   FPKGs must be installed on the internal drive.
 - **Keep the disc in the drive** while a disc game's update installs.
-- **Never autoload kstuff separately with nexHEN.** nexHEN bundles
-  kstuff-ng and applies it at bootstrap. A second copy starts the payload
-  twice.
+- **Never load two kstuff copies.** The current stack uses etaHEN Unified with bundled kstuff disabled
+  (`/data/etaHEN/no_kstuff`) and one external kstuff in `autoload.txt`. A second copy causes conflicts.
+  (Historical: nexHEN also bundled kstuff-ng and could not be paired with a separate autoloaded kstuff.)
 - **Console DNS matters for stock updates, not for PatchDL.** PatchDL
   resolves Sony servers with its own public DNS and leaves system DNS
   alone. The Relapse exploit DNS breaks all general internet (network
@@ -69,14 +69,14 @@ through the Prospero Patches (PS5) / Orbis Patches (PS4) catalogs.
   bootstrap fails, temporarily disable those entries, bootstrap, then
   re-enable.
 - **Check the firmware floor of every patch before installing** (PatchDL
-  labels it, e.g. "needs FW 14.23"). A patch above 12.20 refuses to run.
-- nexHEN injection removes the stock "Check for Update" menu item
-  (it adds ★ nexHEN Cheats, ★ Delete Update). The stock item only appears
-  on a stock console, e.g. after a reboot before re-running the jailbreak.
+  labels it, e.g. "needs FW 14.23"). A patch above the console firmware (13.60) refuses to run.
+- The jailbreak/HEN layer can change the stock "Check for Update" menu item
+  (nexHEN used to replace it with ★ nexHEN Cheats, ★ Delete Update). If the stock item is missing,
+  use PatchDL or check after a reboot before re-running the jailbreak.
 
 ## Workflow A: PatchDL official update
 
-1. Jailbreak loaded, PatchDL UI reachable at `http://192.168.1.155:12880`.
+1. Jailbreak loaded, PatchDL UI reachable at `http://192.168.1.199:12880`.
    In the OpenCode built-in browser, open it with `tabs.open` and drive it
    there. Confirm Settings: "Delete package after install" is unchecked.
 2. Filter Updates. Pick the game. If it shows "Old FW patch", that means
@@ -167,7 +167,8 @@ Researched 12/16/2026, corrected 12/18/2026 from kstuff-ng issue #20. Also in th
   known failure. Builds: 12.xx uses `kstuff-1.15-dr-test6`; 13.xx uses
   `kstuff-1.15-dr-test3-stable`; `kstuff-ng` v1.05 (12/16/2026) supports
   FPKG 1.00 to 13.60 and recommends loading kstuff-ng before
-  ShadowMountPlus. On this console dr-test3 is unstable on 12.20.
+  ShadowMountPlus. On this console dr-test3 was unstable on 12.20 and is now the active 13.60
+  build (risk accepted 12/18/2026; see brain notes).
 - State on the home Mac: all GTA 6 files were deleted 12/18/2026. No pkg
   copy remains; re-download only when the user asks.
 
@@ -179,13 +180,13 @@ Researched 12/16/2026, corrected 12/18/2026 from kstuff-ng issue #20. Also in th
 | Download complete | PatchDL UI, or `done_bytes` == `total` in `state.json` |
 | Chunks present | List `<chunk>` locus in `/user/app/<TITLE>/app.xml`; locus 3 = not installed |
 | It boots | Launch it. "Copying the update file..." hanging = missing chunks or deleted source |
-| Logs | PatchDL Logs page; nexHEN `/data/nexHEN/logs/daemon.txt` |
+| Logs | PatchDL Logs page; etaHEN logs under `/data/etaHEN/` (or nexHEN `/data/nexHEN/logs/daemon.txt` on that stack) |
 
 ## Troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| No "Check for Update" in menu | nexHEN injected its own menu | Reboot and use stock menu before jailbreak, or use PatchDL |
+| No "Check for Update" in menu | HEN menu injection (nexHEN did this) | Reboot and use stock menu before jailbreak, or use PatchDL |
 | Update check fails with network error | Console DNS left on Relapse exploit DNS | Switch console DNS back to NextDNS |
 | Install stalls at 0% "Reading the package" | Another install running; base on M.2; pkg source deleted; disc out | Serialize installs; move base to internal; restore pkg; disc in |
 | Hangs at "copying the update file" on launch | Lazy chunks missing, source pkg deleted | Restore/re-download the pkg, keep it, relaunch. If still stuck: clean reinstall of the game |
