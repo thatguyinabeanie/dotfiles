@@ -1,0 +1,319 @@
+#!/usr/bin/env node
+"use strict";
+
+// Opens a page in an automation Chrome profile and clicks the download control.
+// Usage: chrome-download-click <url> [button-text-or-css-selector] [--keep-open] [--headless]
+
+const { spawn } = require("child_process");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+
+const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const args = process.argv.slice(2);
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function usage() {
+  console.error(
+    "Usage: chrome-download-click <url> [button-text-or-css-selector] [--keep-open] [--headless]",
+  );
+}
+
+if (args.includes("--help") || args.includes("-h")) {
+  usage();
+  process.exit(0);
+}
+
+const keepOpen = args.includes("--keep-open");
+const headless = args.includes("--headless");
+const positional = args.filter((arg) => !arg.startsWith("--"));
+const url = positional[0];
+const query = positional[1] || "download";
+
+if (!url) {
+  usage();
+  process.exit(2);
+}
+
+try {
+  new URL(url);
+} catch {
+  console.error(`Invalid URL: ${url}`);
+  process.exit(2);
+}
+
+if (!fs.existsSync(CHROME)) {
+  console.error(`Chrome not found at ${CHROME}`);
+  process.exit(1);
+}
+
+if (typeof WebSocket !== "function" || typeof fetch !== "function") {
+  console.error("Node 22 or newer is required.");
+  process.exit(1);
+}
+
+const mode = /^[#.\[]/.test(query) || query.includes(">") ? "selector" : "text";
+const downloadsDir = path.join(os.homedir(), "Downloads");
+const profileRoot = path.join(os.homedir(), ".local", "state", "chrome-download-click");
+fs.mkdirSync(profileRoot, { recursive: true });
+const userDataDir = fs.mkdtempSync(path.join(profileRoot, "profile-"));
+
+const chromeArgs = [
+  "--remote-debugging-address=127.0.0.1",
+  "--remote-debugging-port=0",
+  `--user-data-dir=${userDataDir}`,
+  "--no-first-run",
+  "--no-default-browser-check",
+];
+if (headless) chromeArgs.push("--headless=new");
+chromeArgs.push(url);
+
+const chrome = spawn(CHROME, chromeArgs, { stdio: "ignore" });
+
+function snapshotDownloads() {
+  const sizes = new Map();
+  try {
+    for (const name of fs.readdirSync(downloadsDir)) {
+      const full = path.join(downloadsDir, name);
+      try {
+        const stat = fs.statSync(full);
+        if (stat.isFile()) sizes.set(name, stat.size);
+      } catch {
+        // File vanished during the scan. The next poll will see the current state.
+      }
+    }
+  } catch {
+    // Downloads folder not readable yet. Polling will retry.
+  }
+  return sizes;
+}
+
+async function waitForDevToolsPort() {
+  const activePortFile = path.join(userDataDir, "DevToolsActivePort");
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    try {
+      const lines = fs.readFileSync(activePortFile, "utf8").trim().split(/\s+/);
+      const port = Number(lines[0]);
+      if (port > 0) return port;
+    } catch {
+      // Chrome has not written the file yet.
+    }
+    await sleep(250);
+  }
+  throw new Error("Chrome did not open a DevTools port.");
+}
+
+async function waitForPageTarget(port) {
+  const deadline = Date.now() + 30000;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/json/list`);
+      const targets = await response.json();
+      const page = targets.find((target) => target.type === "page" && target.webSocketDebuggerUrl);
+      if (page) return page;
+    } catch {
+      // Chrome is still starting.
+    }
+    await sleep(250);
+  }
+  throw new Error("No Chrome page target appeared.");
+}
+
+class CdpClient {
+  constructor(socket) {
+    this.socket = socket;
+    this.nextId = 1;
+    this.pending = new Map();
+    this.listeners = new Map();
+    socket.addEventListener("message", (event) => {
+      const message = JSON.parse(event.data);
+      if (message.id && this.pending.has(message.id)) {
+        const { resolve, reject } = this.pending.get(message.id);
+        this.pending.delete(message.id);
+        if (message.error) reject(new Error(message.error.message || JSON.stringify(message.error)));
+        else resolve(message.result);
+      } else if (message.method) {
+        for (const listener of this.listeners.get(message.method) || []) {
+          listener(message.params || {});
+        }
+      }
+    });
+  }
+
+  send(method, params = {}) {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.socket.send(JSON.stringify({ id, method, params }));
+    });
+  }
+
+  on(method, listener) {
+    if (!this.listeners.has(method)) this.listeners.set(method, []);
+    this.listeners.get(method).push(listener);
+  }
+
+  close() {
+    try {
+      this.socket.close();
+    } catch {
+      // Socket already closed.
+    }
+  }
+}
+
+function connect(socketUrl) {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(socketUrl);
+    socket.addEventListener("open", () => resolve(new CdpClient(socket)), { once: true });
+    socket.addEventListener("error", () => reject(new Error("Could not connect to Chrome DevTools.")), {
+      once: true,
+    });
+  });
+}
+
+function findClickExpression() {
+  return `(() => {
+    const query = ${JSON.stringify(query)};
+    const mode = ${JSON.stringify(mode)};
+    const q = query.toLowerCase();
+    const visible = (el) => {
+      const rect = el.getBoundingClientRect();
+      const style = getComputedStyle(el);
+      return rect.width > 0 && rect.height > 0 && style.display !== "none" && style.visibility !== "hidden";
+    };
+    const textOf = (el) => (el.innerText || el.value || el.getAttribute("aria-label") || el.getAttribute("title") || "")
+      .trim().replace(/\\s+/g, " ");
+    if (mode === "selector") {
+      const el = document.querySelector(query);
+      if (!el || !visible(el)) return { found: false, reason: "selector not found or not visible" };
+      el.scrollIntoView({ block: "center" });
+      el.click();
+      return { found: true, label: textOf(el) || el.tagName };
+    }
+    const elements = [...document.querySelectorAll('a,button,[role="button"],input[type="button"],input[type="submit"],div,span')].filter(visible);
+    const scored = [];
+    for (const el of elements) {
+      const text = textOf(el);
+      const lower = text.toLowerCase();
+      if (!lower) continue;
+      let score = null;
+      if (lower === q) score = 0;
+      else if (lower.startsWith(q)) score = 1;
+      else if (lower.includes(q)) score = 2;
+      if (score !== null) scored.push({ el, score: score + text.length / 10000, text });
+    }
+    if (!scored.length) {
+      return { found: false, samples: elements.map(textOf).filter(Boolean).slice(0, 20) };
+    }
+    scored.sort((a, b) => a.score - b.score);
+    const best = scored[0];
+    best.el.scrollIntoView({ block: "center" });
+    best.el.click();
+    return { found: true, label: best.text.slice(0, 120) };
+  })()`;
+}
+
+async function evaluate(client, expression) {
+  const result = await client.send("Runtime.evaluate", {
+    expression,
+    returnByValue: true,
+  });
+  if (result.exceptionDetails) {
+    const text =
+      result.exceptionDetails.exception?.description ||
+      result.exceptionDetails.text ||
+      "Page evaluation failed.";
+    throw new Error(text);
+  }
+  return result.result?.value;
+}
+
+async function waitForDownload(before, timeoutMs = 120000) {
+  const deadline = Date.now() + timeoutMs;
+  let lastSizes = new Map();
+  while (Date.now() < deadline) {
+    const current = snapshotDownloads();
+    let downloading = false;
+    for (const [name, size] of current) {
+      if (name.endsWith(".crdownload")) downloading = true;
+      const changed = !before.has(name) || before.get(name) !== size;
+      if (changed && !name.endsWith(".crdownload") && lastSizes.get(name) === size) {
+        return path.join(downloadsDir, name);
+      }
+    }
+    if (!downloading) lastSizes = current;
+    await sleep(500);
+  }
+  return null;
+}
+
+async function main() {
+  const port = await waitForDevToolsPort();
+  const target = await waitForPageTarget(port);
+  const client = await connect(target.webSocketDebuggerUrl);
+  let downloaded = null;
+
+  try {
+    await client.send("Page.enable");
+    await client.send("Runtime.enable");
+    await client.send("Page.navigate", { url });
+
+    const before = snapshotDownloads();
+    const expression = findClickExpression();
+    let clicked = null;
+    const clickDeadline = Date.now() + 45000;
+
+    while (Date.now() < clickDeadline) {
+      const value = await evaluate(client, expression);
+      if (value?.found) {
+        clicked = value;
+        break;
+      }
+      if (value?.samples) clicked = value;
+      await sleep(500);
+    }
+
+    if (!clicked?.found) {
+      if (clicked?.samples?.length) {
+        console.error("Visible controls:");
+        for (const sample of clicked.samples) console.error(`- ${sample}`);
+      }
+      throw new Error(`Download control not found for query: ${query}`);
+    }
+
+    console.log(`Clicked: ${clicked.label}`);
+    downloaded = await waitForDownload(before);
+    if (!downloaded) throw new Error("Click happened, but no completed download appeared in ~/Downloads.");
+    console.log(`Downloaded: ${downloaded}`);
+  } finally {
+    client.close();
+    if (!keepOpen) {
+      chrome.kill("SIGTERM");
+      await sleep(500);
+      try {
+        chrome.kill("SIGKILL");
+      } catch {
+        // Chrome already exited.
+      }
+      fs.rmSync(userDataDir, { recursive: true, force: true });
+    }
+  }
+}
+
+main().catch((error) => {
+  console.error(error.message || String(error));
+  if (!keepOpen) {
+    try {
+      chrome.kill("SIGTERM");
+    } catch {
+      // Chrome already exited.
+    }
+    fs.rmSync(userDataDir, { recursive: true, force: true });
+  }
+  process.exit(1);
+});
