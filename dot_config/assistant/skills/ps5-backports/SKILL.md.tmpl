@@ -4,16 +4,19 @@
 
 Getting PS5/PS4 game updates onto the jailbroken console (now FW 13.60, upgraded from 12.20 on 12/18/2026), and
 backporting patches that officially need newer firmware. Established in the
-12/12 to 12/16/2026 sessions; stack updated 12/18/2026.
+12/12 to 12/16/2026 sessions; stack updated 01/02/2027.
 
 ## Read first
 
-- Brain: `home/PS5 Jailbreak Setup.md` (console, stack, DNS, cold boot) and
+- Brain: `home/PS5 etaHEN Unified Stack.md` (current autoload list and rollback; the file
+  name is old), `home/PS5 Jailbreak Setup.md` (console, DNS, cold boot) and
   `home/PS5 Game Install and Update Cycle.md` (install/update/DLC cycle,
   per-title state). Read the relevant parts before acting.
-- Console: PS5-470, `192.168.1.199` (Ethernet), FW 13.60. Relapse (tethered) + etaHEN Unified 2.5B r1
-  (bundled kstuff disabled via `/data/etaHEN/no_kstuff`) + external kstuff `dr-test3` + ShadowMountPlus.
-  FTP 2121 anonymous when the jailbreak is loaded. PatchDL autoloads (port 12880).
+- Console: PS5-470, `192.168.1.199` (Ethernet), FW 13.60. Relapse (tethered) with a lean
+  autoload: ShadowMountPlus 1.17beta13b, kstuff-ng 1.05, shsrv, ftpsrv, spotify-card. No
+  etaHEN. FTP 2121 anonymous when the jailbreak is loaded.
+- PatchDL (0.3.22, port 12880) is not autoloaded. Run `ps5ctl start patchdl` before using it,
+  and again after every reboot.
 
 Verify live state before claiming anything: FTP listing, PatchDL UI at
 `http://192.168.1.199:12880`, and `/user/appmeta/<TITLE>/param.json`
@@ -57,9 +60,9 @@ through the Prospero Patches (PS5) / Orbis Patches (PS4) catalogs.
   left on the M.2 extended storage stall at "Reading the package... 0%".
   FPKGs must be installed on the internal drive.
 - **Keep the disc in the drive** while a disc game's update installs.
-- **Never load two kstuff copies.** The current stack uses etaHEN Unified with bundled kstuff disabled
-  (`/data/etaHEN/no_kstuff`) and one external kstuff in `autoload.txt`. A second copy causes conflicts.
-  (Historical: nexHEN also bundled kstuff-ng and could not be paired with a separate autoloaded kstuff.)
+- **Never load two kstuff copies.** `autoload.txt` holds one external kstuff-ng. etaHEN 2.5B
+  bundles its own kstuff, so keep `/data/etaHEN/no_kstuff` in case etaHEN is ever started
+  (starting it by hand on this chain is untested). A second copy causes conflicts.
 - **Console DNS matters for stock updates, not for PatchDL.** PatchDL
   resolves Sony servers with its own public DNS and leaves system DNS
   alone. The Relapse exploit DNS breaks all general internet (network
@@ -76,7 +79,7 @@ through the Prospero Patches (PS5) / Orbis Patches (PS4) catalogs.
 
 ## Workflow A: PatchDL official update
 
-1. Jailbreak loaded, PatchDL UI reachable at `http://192.168.1.199:12880`.
+1. Jailbreak loaded. Run `ps5ctl start patchdl`, then check the PatchDL UI at `http://192.168.1.199:12880`.
    In the OpenCode built-in browser, open it with `tabs.open` and drive it
    there. Confirm Settings: "Delete package after install" is unchecked.
 2. Filter Updates. Pick the game. If it shows "Old FW patch", that means
@@ -94,7 +97,7 @@ through the Prospero Patches (PS5) / Orbis Patches (PS4) catalogs.
 
 ## Workflow B: Old FW patch via Prospero Patches SC link
 
-1. In PatchDL, press "Old FW patch" / "Other versions" for the title.
+1. Start PatchDL if it is not running (`ps5ctl start patchdl`). Press "Old FW patch" / "Other versions" for the title.
    If Sony's newest needs newer firmware, PatchDL explains and asks for
    the SC link for the older version from Prospero Patches.
 2. The user does this part in their real browser. On 12/16/2026 the
@@ -138,16 +141,17 @@ install the overlay as in workflow C. Expect fakelib/SDK-rename friction
 
 1. Header sanity check before uploading: first bytes `7f 46 49 48`
    (`.FIH`), same as any PS5 pkg. Compare sizes after transfer.
-2. Put the pkg in `/data/nexHEN/pkgs` over FTP (resumable with
-   `curl -C -`), or push to port 9090, or use nexHEN Toolbox →
-   Package Installer. Remotely, shsrv (port 2323) has `pkg_install <path>`;
-   it returns after handing off to the console installer, so verify the
-   result via `contentVersion`, not the shell reply.
+2. Serve the pkg from the Mac over HTTP with a server that supports Range requests, then run
+   shsrv (port 2323) `pkg_install http://<mac>:<port>/file.pkg`. It returns after handing off
+   to the console installer, so verify the result via `contentVersion`, not the shell reply.
+   Port 9090 (etaHEN) and the nexHEN Toolbox installer are not available on the lean chain.
 3. One install at a time, disc in for disc titles, internal storage.
 
-## GTA 6 specific (PPSA38500)
+## GTA 6 specific (PPSA38500): abandoned
 
-Researched 12/16/2026, corrected 12/18/2026 from kstuff-ng issue #20. Also in the brain note.
+The user gave up on GTA 6 on 01/01/2027 (nothing worked). Do not restart it unless asked. The
+research below is kept. Researched 12/16/2026, corrected 12/18/2026 from kstuff-ng issue #20.
+Also in the brain note.
 
 - Official build needs FW 14.22+; the jailbreak ceiling is 13.60, so the
   official build can never run here.
@@ -167,8 +171,9 @@ Researched 12/16/2026, corrected 12/18/2026 from kstuff-ng issue #20. Also in th
   known failure. Builds: 12.xx uses `kstuff-1.15-dr-test6`; 13.xx uses
   `kstuff-1.15-dr-test3-stable`; `kstuff-ng` v1.05 (12/16/2026) supports
   FPKG 1.00 to 13.60 and recommends loading kstuff-ng before
-  ShadowMountPlus. On this console dr-test3 was unstable on 12.20 and is now the active 13.60
-  build (risk accepted 12/18/2026; see brain notes).
+  ShadowMountPlus. This console keeps ShadowMountPlus first anyway, because kstuff first
+  froze it on 12.20 with an older kstuff. On this console dr-test3 was unstable on 12.20 and
+  was the 13.60 build until 01/02/2027 (see brain notes).
 - State on the home Mac: all GTA 6 files were deleted 12/18/2026. No pkg
   copy remains; re-download only when the user asks.
 
@@ -180,7 +185,7 @@ Researched 12/16/2026, corrected 12/18/2026 from kstuff-ng issue #20. Also in th
 | Download complete | PatchDL UI, or `done_bytes` == `total` in `state.json` |
 | Chunks present | List `<chunk>` locus in `/user/app/<TITLE>/app.xml`; locus 3 = not installed |
 | It boots | Launch it. "Copying the update file..." hanging = missing chunks or deleted source |
-| Logs | PatchDL Logs page; etaHEN logs under `/data/etaHEN/` (or nexHEN `/data/nexHEN/logs/daemon.txt` on that stack) |
+| Logs | PatchDL Logs page; ShadowMountPlus `/data/shadowmount/debug.log`; etaHEN logs under `/data/etaHEN/` only if etaHEN was started |
 
 ## Troubleshooting
 
@@ -216,7 +221,7 @@ After every successful install or backport, update
   before push, never force push, never `--no-verify`
 
 If the stack changes (kstuff build, loader), update
-`home/PS5 Jailbreak Setup.md` too.
+`home/PS5 etaHEN Unified Stack.md` and `home/PS5 Jailbreak Setup.md` too.
 
 ## Sources
 
