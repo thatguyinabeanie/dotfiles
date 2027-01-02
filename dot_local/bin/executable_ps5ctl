@@ -24,6 +24,10 @@ ALIASES = {
     "elfldr": "elfldr-ps5.elf",
 }
 
+APPS = {
+    "orion": "PPSA99062",
+}
+
 PORTS = {
     2121: "ftpsrv", 2323: "shsrv", 9021: "elfldr", 10101: "ShadowMount+ API",
     12880: "PatchDL", 8080: "websrv", 3232: "klogsrv", 2159: "gdbsrv", 9090: "etaHEN DPI",
@@ -101,6 +105,7 @@ def cmd_list(_):
         if f.endswith(".elf"):
             print(f)
     print("\nAliases: " + ", ".join(sorted(ALIASES)))
+    print("Apps: " + ", ".join(f"{k}={v}" for k, v in sorted(APPS.items())))
 
 
 def cmd_start(args):
@@ -126,7 +131,9 @@ def cmd_send(args):
 
 
 def cmd_launch(args):
-    print(shell(f"launch {args[0]}", wait=4).strip())
+    name = args[0].lower()
+    title = APPS.get(name, args[0])
+    print(shell(f"launch {title}", wait=4).strip() or f"launch {title}")
 
 
 def cmd_close(args):
