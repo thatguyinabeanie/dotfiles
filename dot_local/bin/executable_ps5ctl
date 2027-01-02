@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Control the jailbroken PS5 from the Mac: status, start/stop payloads, launch apps.
+
+Needs shsrv (2323) and ftpsrv (2121) running on the console, both in the autoload list.
+"""
+import os, re, subprocess, sys, time
+
+HOST = os.environ.get("PS5_HOST", "192.168.1.199")
+DIR = "/data/ps5_autoloader"
+KILLAPP = "/data/ps5_automation/killapp.elf"
+
+ALIASES = {
+    "patchdl": "patchdl_0.3.22.elf",
+    "etahen": "etaHEN-11.00-13.60.elf",
+    "websrv": "websrv-ps5.elf",
+    "klogsrv": "klogsrv-ps5.elf",
+    "gdbsrv": "gdbsrv-ps5.elf",
+    "nanodns": "nanodns-0.4a.elf",
+    "pldmgr": "pldmgr.elf",
+    "spotless": "Spotless.elf",
+    "spotify-card": "spotify-card.elf",
+    "ftpsrv": "ftpsrv-ps5.elf",
+    "shsrv": "shsrv-ps5.elf",
+    "elfldr": "elfldr-ps5.elf",
+}
+
+PORTS = {
+    2121: "ftpsrv", 2323: "shsrv", 9021: "elfldr", 10101: "ShadowMount+ API",
+    12880: "PatchDL", 8080: "websrv", 3232: "klogsrv", 2159: "gdbsrv", 9090: "etaHEN DPI",
+    7031: "PlayDen", 6769: "RetroArch WebUI",
+}
+
+
+def port_open(port, timeout=2):
+    # Python sockets hit "No route to host" on this LAN; nc works (brain: PS5 etaHEN Unified Stack).
+    return subprocess.run(["nc", "-z", "-w", str(timeout), HOST, str(port)],
+                          capture_output=True).returncode == 0
+
+
+def shell(cmds, wait=2.0):
+    """Run shsrv commands; return output after the welcome banner."""
+    if isinstance(cmds, str):
+        cmds = [cmds]
+    p = subprocess.Popen(["nc", HOST, "2323"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL)
+    p.stdin.write(("\n".join(cmds) + "\n").encode())
+    p.stdin.flush()
+    time.sleep(wait)
+    p.stdin.write(b"exit\n")
+    p.stdin.flush()
+    try:
+        out = p.stdout.read() if p.wait(timeout=5) is not None else b""
+    except subprocess.TimeoutExpired:
+        p.kill()
+        out = p.stdout.read()
+    text = out.decode(errors="replace")
+    i = text.find("/$ ")
+    text = text[i + 3:] if i >= 0 else text
+    return text.replace("/$ ", "").rstrip()
+
+
+def ftp_list(path):
+    r = subprocess.run(["curl", "-sS", "--max-time", "10", f"ftp://{HOST}:2121{path}/"],
+                       capture_output=True, text=True)
+    return [l.split()[-1] for l in r.stdout.splitlines() if l and not l.endswith((" .", " .."))]
+
+
+def resolve(name):
+    if name in ALIASES:
+        return ALIASES[name]
+    if name.endswith(".elf"):
+        return name
+    hits = [f for f in ftp_list(DIR) if f.endswith(".elf") and name.lower() in f.lower()]
+    if len(hits) == 1:
+        return hits[0]
+    sys.exit(f"'{name}' matches {hits or 'nothing'}; use the full file name")
+
+
+def cmd_status(_):
+    for port, name in PORTS.items():
+        print(f"{'up  ' if port_open(port) else 'down'}  {port:<5} {name}")
+    if port_open(2323):
+        print("\nRunning payloads:")
+        out = shell("ps", wait=2)
+        for line in out.splitlines():
+            if re.search(r"\.elf$|etaHEN|eboot\.bin|Helper$", line):
+                print("  " + line.strip())
+
+
+def cmd_ps(_):
+    print(shell("ps", wait=2))
+
+
+def cmd_list(_):
+    for f in sorted(ftp_list(DIR)):
+        if f.endswith(".elf"):
+            print(f)
+    print("\nAliases: " + ", ".join(sorted(ALIASES)))
+
+
+def cmd_start(args):
+    f = resolve(args[0])
+    print(shell(f"hbldr {DIR}/{f}", wait=6).strip() or f"started {f}")
+
+
+def cmd_stop(args):
+    key = args[0].lower().replace(".elf", "")
+    key = ALIASES.get(key, key).replace("-ps5.elf", "").replace(".elf", "")
+    out = shell("ps", wait=2)
+    pids = [l.split()[0] for l in out.splitlines()
+            if l.split() and l.split()[0].isdigit() and key.split("_")[0].split("-")[0].lower() in l.split()[-1].lower()]
+    if not pids:
+        sys.exit(f"no running process matches '{args[0]}'")
+    print(shell([f"kill {p}" for p in pids], wait=2).strip() or f"killed {', '.join(pids)}")
+
+
+def cmd_send(args):
+    with open(args[0], "rb") as fh:
+        r = subprocess.run(["nc", "-w", "3", HOST, "9021"], stdin=fh, capture_output=True, text=True)
+    print(r.stdout.strip() or f"sent {args[0]} to {HOST}:9021")
+
+
+def cmd_launch(args):
+    print(shell(f"launch {args[0]}", wait=4).strip())
+
+
+def cmd_close(args):
+    print(shell(f"exec {KILLAPP} {' '.join(args)}".strip(), wait=4).strip())
+
+
+def cmd_notify(args):
+    shell(f"notify {' '.join(args)}", wait=1)
+
+
+def cmd_autoload(_):
+    r = subprocess.run(["curl", "-sS", "--max-time", "10", f"ftp://{HOST}:2121{DIR}/autoload.txt"],
+                       capture_output=True, text=True)
+    print(r.stdout)
+
+
+def cmd_sh(args):
+    print(shell(" ".join(args), wait=3))
+
+
+COMMANDS = {
+    "status": (cmd_status, "ports and running payloads"),
+    "ps": (cmd_ps, "full process list"),
+    "list": (cmd_list, "payload files on the console, and aliases"),
+    "start": (cmd_start, "start a payload from the console: start patchdl"),
+    "stop": (cmd_stop, "kill a running payload by name: stop patchdl"),
+    "send": (cmd_send, "send a local .elf to elfldr on 9021: send file.elf"),
+    "launch": (cmd_launch, "start an app or game: launch PPSA99062"),
+    "close": (cmd_close, "close the running app, or one title id"),
+    "notify": (cmd_notify, "show a notification on the TV"),
+    "autoload": (cmd_autoload, "print autoload.txt"),
+    "sh": (cmd_sh, "run one raw shsrv command"),
+}
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
+        print(f"usage: ps5ctl <command> [args]   (PS5_HOST={HOST})\n")
+        for k, (_, h) in COMMANDS.items():
+            print(f"  {k:<9} {h}")
+        sys.exit(1)
+    fn, _ = COMMANDS[sys.argv[1]]
+    if fn in (cmd_start, cmd_stop, cmd_send, cmd_launch, cmd_sh) and len(sys.argv) < 3:
+        sys.exit("missing argument")
+    fn(sys.argv[2:])
+
+
+if __name__ == "__main__":
+    main()
