@@ -41,13 +41,18 @@ def shell(cmds, wait=2.0):
     """Run shsrv commands; return output after the welcome banner."""
     if isinstance(cmds, str):
         cmds = [cmds]
+    if not port_open(2323):
+        sys.exit(f"shsrv (2323) is not reachable on {HOST}; is the jailbreak loaded?")
     p = subprocess.Popen(["nc", HOST, "2323"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                          stderr=subprocess.DEVNULL)
-    p.stdin.write(("\n".join(cmds) + "\n").encode())
-    p.stdin.flush()
-    time.sleep(wait)
-    p.stdin.write(b"exit\n")
-    p.stdin.flush()
+    try:
+        p.stdin.write(("\n".join(cmds) + "\n").encode())
+        p.stdin.flush()
+        time.sleep(wait)
+        p.stdin.write(b"exit\n")
+        p.stdin.flush()
+    except BrokenPipeError:
+        sys.exit(f"shsrv on {HOST} closed the connection; the console may be restarting")
     try:
         out = p.stdout.read() if p.wait(timeout=5) is not None else b""
     except subprocess.TimeoutExpired:
