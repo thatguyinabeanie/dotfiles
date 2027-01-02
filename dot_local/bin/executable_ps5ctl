@@ -24,6 +24,9 @@ ALIASES = {
     "elfldr": "elfldr-ps5.elf",
 }
 
+# Killing these is unsafe or untested (live kernel patches, parent of the payloads); only a reboot unloads them.
+PROTECTED = ("etahen", "kstuff", "elfldr")
+
 APPS = {
     "orion": "PPSA99062",
 }
@@ -113,21 +116,41 @@ def cmd_start(args):
     print(shell(f"hbldr {DIR}/{f}", wait=6).strip() or f"started {f}")
 
 
+def is_protected(name):
+    return any(p in name.lower() for p in PROTECTED)
+
+
 def cmd_stop(args):
+    refusal = f"not stopping '{args[0]}': etaHEN, kstuff and elfldr are unloaded only by a full reboot"
+    if is_protected(args[0]):
+        sys.exit(refusal)
     key = args[0].lower().replace(".elf", "")
     key = ALIASES.get(key, key).replace("-ps5.elf", "").replace(".elf", "")
-    out = shell("ps", wait=2)
-    pids = [l.split()[0] for l in out.splitlines()
-            if l.split() and l.split()[0].isdigit() and key.split("_")[0].split("-")[0].lower() in l.split()[-1].lower()]
+    key = key.split("_")[0].split("-")[0].lower()
+    if not key:
+        sys.exit(f"'{args[0]}' is not a payload name")
+    # Command follows the "a / b" memory pair; TitleId before it is optional, so columns shift.
+    rows = re.findall(r"^\s*(\d+)\s.*?[\d.]+\s*/\s*[\d.]+\s+(.*\S)", shell("ps", wait=2), re.M)
+    # Without the suffix strip, "stop elf" would match every payload.
+    hits = [(pid, cmd) for pid, cmd in rows if key in cmd.lower().removesuffix(".elf")]
+    pids = [pid for pid, cmd in hits if not is_protected(cmd)]
     if not pids:
-        sys.exit(f"no running process matches '{args[0]}'")
+        sys.exit(refusal if hits else f"no running process matches '{args[0]}'")
     print(shell([f"kill {p}" for p in pids], wait=2).strip() or f"killed {', '.join(pids)}")
 
 
 def cmd_send(args):
-    with open(args[0], "rb") as fh:
+    path = args[0]
+    if not os.path.isfile(path):
+        sys.exit(f"no such file: {path}")
+    if not port_open(9021):
+        sys.exit(f"9021 is closed on {HOST}; upload the file over FTP to {DIR} "
+                 f"and run: ps5ctl start {os.path.basename(path)}")
+    with open(path, "rb") as fh:
         r = subprocess.run(["nc", "-w", "3", HOST, "9021"], stdin=fh, capture_output=True, text=True)
-    print(r.stdout.strip() or f"sent {args[0]} to {HOST}:9021")
+    if r.returncode:
+        sys.exit(f"nc failed sending {path} to {HOST}:9021 {r.stderr.strip()}".rstrip())
+    print(r.stdout.strip() or f"sent {path} to {HOST}:9021")
 
 
 def cmd_launch(args):
